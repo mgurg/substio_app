@@ -78,9 +78,15 @@ def traces_sampler(sampling_context: dict[str, Any]) -> float:
 if settings.APP_ENV == "PROD":
     sentry_sdk.init(
         dsn=settings.SENTRY_DSN,
-        send_default_pii=True,
+        data_collection={
+            "user_info": True,
+            "stack_frame_variables": {"mode": "denylist"},
+            "database_query_data": False,
+            "gen_ai": {"inputs": False, "outputs": False},
+        },
         traces_sampler=traces_sampler,
-        profiles_sample_rate=0.1,
+        profile_session_sample_rate=0.1,
+        profile_lifecycle="trace",
         integrations=[SqlalchemyIntegration()],
     )
     app.add_middleware(SentryAsgiMiddleware)

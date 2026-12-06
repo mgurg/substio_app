@@ -41,5 +41,8 @@ COPY --chown=appuser:appuser ./logs /src/logs
 
 EXPOSE 5000
 
+HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=3 \
+    CMD ["curl", "--fail", "--silent", "--show-error", "http://127.0.0.1:5000/health"]
+
 # Run the application.
 CMD ["/src/.venv/bin/fastapi", "run", "/src/app/main.py", "--port", "5000", "--forwarded-allow-ips=*"]
