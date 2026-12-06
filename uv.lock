@@ -3236,7 +3236,7 @@ requires-dist = [
     { name = "pydantic-ai", specifier = ">=2.58.0" },
     { name = "pydantic-settings", specifier = ">=2.16.1" },
     { name = "requests", specifier = ">=2.34.2" },
-    { name = "sentry-sdk", extras = ["fastapi"], specifier = ">=2.72.0" },
+    { name = "sentry-sdk", specifier = ">=3.0.0" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1.5" },
     { name = "ty", specifier = ">=0.0.90" },
     { name = "unidecode", specifier = ">=1.4.0" },
