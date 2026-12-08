@@ -171,6 +171,30 @@ async def test_should_delegate_to_send_custom_email_when_sending_offer_imported_
     assert kwargs["subject"].startswith("Substytucja")
 
 
+@pytest.mark.asyncio
+async def test_should_send_management_link_as_offer_url_when_sending_user_offer_created_email(monkeypatch):
+    # Given
+    from app.infrastructure.notifications.email.mailer_send_notifier import (
+        OFFER_TEMPLATE_ID,
+        MailerSendNotifier as email_mod,
+    )
+    notifier = email_mod()
+
+    mock_send = AsyncMock(return_value=True)
+    monkeypatch.setattr(notifier, "send_custom_email", mock_send)
+
+    # When
+    ok = await notifier.send_user_offer_created_email(
+        "to@example.com", "To", offer_uuid="uuid-123", offer_text="text", token="tok"
+    )
+
+    # Then
+    assert ok is True
+    _, kwargs = mock_send.call_args
+    assert kwargs["template_id"] == OFFER_TEMPLATE_ID
+    assert kwargs["template_vars"]["offer_url"].endswith("/substytucje-procesowe/manage-uuid-123?token=tok")
+
+
 def test_should_return_cached_instance_from_email_factory():
     # Given
     from app.infrastructure.notifications.email.factory import get_email_notifier

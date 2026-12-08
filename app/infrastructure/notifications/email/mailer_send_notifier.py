@@ -9,6 +9,10 @@ from app.infrastructure.notifications.email.email_notifier_base import EmailNoti
 
 settings = get_settings()
 
+# MailerSend free plan allows a single template, shared by all offer emails.
+# Its body links to {{offer_url}}, so each email passes the URL the recipient should open.
+OFFER_TEMPLATE_ID = "3zxk54vy71x4jy6v"
+
 
 class MailerSendNotifier(EmailNotifierBase):
     """MailerSend implementation of email notification service"""
@@ -34,9 +38,7 @@ class MailerSendNotifier(EmailNotifierBase):
     ) -> bool:
         """Send notification email for a newly created user offer"""
         template_vars = {
-            "offer_uuid": offer_uuid,
-            "offer_text": offer_text,
-            "management_url": f"{settings.APP_URL}/substytucje-procesowe/manage-{offer_uuid}?token={token}",
+            "offer_url": f"{settings.APP_URL}/substytucje-procesowe/manage-{offer_uuid}?token={token}",
             "website_name": settings.APP_DOMAIN,
             "support_email": settings.APP_ADMIN_MAIL,
             **kwargs
@@ -46,7 +48,7 @@ class MailerSendNotifier(EmailNotifierBase):
             recipient_email=recipient_email,
             recipient_name=recipient_name,
             subject="Twoje ogłoszenie zostało dodane",
-            template_id="v69oxl5e0yog785k",  # Placeholder ID for new template
+            template_id=OFFER_TEMPLATE_ID,
             template_vars=template_vars
         )
 
@@ -69,7 +71,7 @@ class MailerSendNotifier(EmailNotifierBase):
             recipient_email=recipient_email,
             recipient_name=recipient_name,
             subject="Substytucja - Twoje ogłoszenie zostało zaimportowane",
-            template_id="3zxk54vy71x4jy6v",
+            template_id=OFFER_TEMPLATE_ID,
             template_vars=template_vars
         )
 
