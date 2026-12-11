@@ -85,7 +85,7 @@ class MailerSendNotifier(EmailNotifierBase):
     ) -> bool:
         """Send custom email with specified template"""
         try:
-            logger.info(f"Sending email to {recipient_email}")
+            logger.info("Sending email")
 
             if self.client is None:
                 self.client = self.MailerSendClient(api_key=self.settings.API_KEY_MAILERSEND)
@@ -115,9 +115,9 @@ class MailerSendNotifier(EmailNotifierBase):
 
             logger.info("Sending email...")
             self.client.emails.send(email)
-            logger.info(f"Email sent successfully to {recipient_email}")
+            logger.info("Email sent successfully")
             return True
 
         except Exception as e:
-            logger.error(f"Failed to send email to {recipient_email}: {e}")
+            logger.error(f"Failed to send email: {e}")
             return False
