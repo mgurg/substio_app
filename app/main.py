@@ -1,3 +1,4 @@
+import os
 from datetime import UTC, datetime
 from typing import Any
 
@@ -6,7 +7,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
-from sentry_sdk.integrations.asgi import SentryAsgiMiddleware
+from sentry_sdk.integrations.logging import ignore_logger, ignore_logger_for_events
 from sentry_sdk.integrations.sqlalchemy import SqlalchemyIntegration
 from starlette.status import HTTP_200_OK
 
@@ -60,36 +61,52 @@ def create_application() -> FastAPI:
     return app
 
 
-app = create_application()
+# Privacy: offers carry authors' e-mails (request bodies, query results, local variables) and
+# requests carry the shared API token (Authorization). Send only what diagnosing a failure needs.
+SENTRY_HEADERS = ["content-type", "content-length", "accept", "user-agent", "x-request-id"]
+SENTRY_DATA_COLLECTION: dict[str, Any] = {
+    "user_info": False,
+    "cookies": {"mode": "off"},
+    "http_headers": {"request": {"mode": "allowlist", "terms": SENTRY_HEADERS}},
+    "url_query_params": {"mode": "off"},
+    "http_bodies": [],
+    "database_query_data": False,
+    "gen_ai": {"inputs": False, "outputs": False},
+    "stack_frame_variables": False,
+}
+TRACED_PREFIXES = ("/offers", "/places")  # the API; probes, docs and scanners' paths are not traced
+TRACES_RATE = 0.1
 
 
 def traces_sampler(sampling_context: dict[str, Any]) -> float:
-    """Function to dynamically set Sentry sampling rates"""
-
-    if settings.APP_ENV != "PROD":
-        return 0.0
-
-    request_path = sampling_context.get("asgi_scope", {}).get("path")
-    if request_path in {"/health", "/metrics", "/docs", "/openapi.json"}:
-        return 0.0
-    return 0.1
+    """Sample API requests only; health probes, docs and unknown paths (scanners) are dropped."""
+    scope = sampling_context.get("asgi_scope")
+    if not scope:  # not an HTTP request
+        return TRACES_RATE
+    path = scope.get("path", "")
+    return TRACES_RATE if path.startswith(TRACED_PREFIXES) else 0.0
 
 
 if settings.APP_ENV == "PROD":
+    commit = os.getenv("SOURCE_COMMIT")  # set by Coolify ("Include Source Commit in Build")
+    # Access-log lines carry the client IP and the request line; MailerSend's error lines can quote
+    # the response body. Keep both out of breadcrumbs and events (ignore_logger covers only Sentry Logs).
+    for noisy_logger in ("uvicorn.access", "mailersend"):
+        ignore_logger_for_events(noisy_logger)
+        ignore_logger(noisy_logger)
     sentry_sdk.init(
         dsn=settings.SENTRY_DSN,
-        data_collection={
-            "user_info": True,
-            "stack_frame_variables": {"mode": "denylist"},
-            "database_query_data": False,
-            "gen_ai": {"inputs": False, "outputs": False},
-        },
+        environment=settings.APP_ENV.lower(),
+        release=f"substio@{commit[:7]}" if commit else None,
+        data_collection=SENTRY_DATA_COLLECTION,
         traces_sampler=traces_sampler,
         profile_session_sample_rate=0.1,
         profile_lifecycle="trace",
-        integrations=[SqlalchemyIntegration()],
+        integrations=[SqlalchemyIntegration()],  # FastAPI and Starlette integrations are enabled automatically
     )
-    app.add_middleware(SentryAsgiMiddleware)
+
+# Built after sentry_sdk.init: the FastAPI integration instruments applications created later.
+app = create_application()
 
 
 @app.get("/")

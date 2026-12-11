@@ -44,7 +44,7 @@ class OfferNotificationService:
         )
 
         if success:
-            logger.info(f"Creation email sent successfully to {recipient_email} for offer {offer_uuid_str}")
+            logger.info(f"Creation email sent successfully for offer {offer_uuid_str}")
         else:
             logger.warning(f"Failed to send creation email for offer {offer_uuid_str}")
 
@@ -61,6 +61,6 @@ class OfferNotificationService:
         )
 
         if success:
-            logger.info(f"Email notification sent successfully to {recipient_email} for offer {offer_uuid_str}")
+            logger.info(f"Email notification sent successfully for offer {offer_uuid_str}")
         else:
             logger.warning(f"Failed to send email notification for offer {offer_uuid_str}")
