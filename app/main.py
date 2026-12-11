@@ -7,7 +7,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
-from sentry_sdk.integrations.logging import ignore_logger
+from sentry_sdk.integrations.logging import ignore_logger, ignore_logger_for_events
 from sentry_sdk.integrations.sqlalchemy import SqlalchemyIntegration
 from starlette.status import HTTP_200_OK
 
@@ -89,7 +89,11 @@ def traces_sampler(sampling_context: dict[str, Any]) -> float:
 
 if settings.APP_ENV == "PROD":
     commit = os.getenv("SOURCE_COMMIT")  # set by Coolify ("Include Source Commit in Build")
-    ignore_logger("uvicorn.access")  # access-log lines carry the client IP and the request line
+    # Access-log lines carry the client IP and the request line; MailerSend's error lines can quote
+    # the response body. Keep both out of breadcrumbs and events (ignore_logger covers only Sentry Logs).
+    for noisy_logger in ("uvicorn.access", "mailersend"):
+        ignore_logger_for_events(noisy_logger)
+        ignore_logger(noisy_logger)
     sentry_sdk.init(
         dsn=settings.SENTRY_DSN,
         environment=settings.APP_ENV.lower(),

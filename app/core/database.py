@@ -27,6 +27,7 @@ def _init_engine_if_needed() -> None:
         echo=False,
         pool_pre_ping=True,
         pool_recycle=280,
+        hide_parameters=True,  # bound values (authors' e-mails) stay out of exception messages and Sentry
     )
     async_session = async_sessionmaker(bind=engine, expire_on_commit=False)
 

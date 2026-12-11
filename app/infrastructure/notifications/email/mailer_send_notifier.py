@@ -106,7 +106,7 @@ class MailerSendNotifier(EmailNotifierBase):
 
             if self.randint(1, 10) == 1:  # Add BCC with 10% probability
                 if hasattr(builder, "bcc"):
-                    logger.info(f"Adding BCC to {self.bcc_email}")
+                    logger.info("Adding BCC")
                     builder = builder.bcc(email=self.bcc_email)
                 else:
                     logger.debug("Email builder has no 'bcc' method; skipping BCC")
@@ -119,5 +119,7 @@ class MailerSendNotifier(EmailNotifierBase):
             return True
 
         except Exception as e:
-            logger.error(f"Failed to send email: {e}")
+            # The exception text can quote MailerSend's response body, so log only its type and status.
+            status = getattr(getattr(e, "response", None), "status_code", None)
+            logger.error(f"Failed to send email: {type(e).__name__} (status {status})")
             return False
