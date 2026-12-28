@@ -2,13 +2,13 @@
 
 [![Tests](https://github.com/mgurg/substio_app/actions/workflows/manual-tests.yml/badge.svg)](https://github.com/mgurg/substio_app/actions/workflows/manual-tests.yml)
 
-Substio is a FastAPI backend for managing legal representation offers. It stores offers and locations, supports search by location and legal role, and can parse raw offers with AI before they are accepted or rejected.
+Substio is a FastAPI backend for managing legal representation offers. It stores offers and locations, and supports search by location and legal role.
 
 ## What it provides
 
 - Offer creation, review, search, and similar-offer lookup
 - City and facility lookup for location-based filtering
-- Optional OpenAI parsing, email notifications, and Slack notifications
+- Optional email and Slack notifications
 - PostgreSQL persistence with Alembic migrations
 
 ## Stack
@@ -33,16 +33,34 @@ curl http://localhost:5000/health
 
 The health endpoint returns `{"status":"OK"}`. With OpenAPI enabled, the interactive docs are at `http://localhost:5000/docs`.
 
+## Migrations
+
+The application does not run migrations by itself. After deploying a version with a new file in `migrations/versions/`, run them at once in the container (in Coolify: the terminal of the application; the working directory is `/src`):
+
+```bash
+.venv/bin/alembic current        # revision of the database
+.venv/bin/alembic upgrade head   # run all outstanding migrations
+```
+
+From the server, without entering the container: `docker exec -it <container> .venv/bin/alembic upgrade head`.
+
+| Command | Purpose |
+| --- | --- |
+| `.venv/bin/alembic history` | List the migrations |
+| `.venv/bin/alembic show <revision>` | Details of one migration |
+| `.venv/bin/alembic downgrade -1` | Undo the latest migration; return to the previous application version first |
+| `uv run alembic revision -m "add XXX"` | New migration, locally; write its content by hand |
+
 ## API overview
 
 | Route | Purpose |
 | --- | --- |
 | `GET /health` | Health check |
 | `/offers` | Create, list, and search offers |
-| `/offers/raw` | Review and parse incoming offers |
+| `/offers/raw` | Admin: list and view all offers |
 | `/places` | Look up cities and facilities |
 
-Offer and place routes require an `Authorization: Bearer <token>` header. See the route definitions in [`app/controller/`](app/controller/) for available operations and parameters.
+Offer and place routes require an `Authorization: Bearer <token>` header with any 31 characters, which is not a protection. Admin routes (`/offers/raw`, `PATCH /offers/{uuid}`, `/offers/{uuid}/similar`, `POST /places`) also require `X-Admin-Key` equal to `APP_ADMIN_KEY`. See the route definitions in [`app/controller/`](app/controller/) for available operations and parameters.
 
 ## Develop and test
 
@@ -69,6 +87,6 @@ Dependencies are declared in [`pyproject.toml`](pyproject.toml) and locked in [`
 | `app/services/` | Business logic |
 | `app/repositories/` | Database queries |
 | `app/database/models/` | SQLAlchemy models |
-| `app/infrastructure/` | AI and notification integrations |
+| `app/infrastructure/` | Notification integrations |
 | `migrations/` | Alembic migrations |
 | `tests/` | Unit and integration tests |

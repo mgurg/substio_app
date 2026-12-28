@@ -11,15 +11,30 @@ from app.core.config import get_settings
 settings = get_settings()
 
 
-def generate_offer_management_token(offer_uuid: str, created_at: datetime) -> str:
+def generate_offer_management_token(offer_uuid: str, created_at: datetime) -> str | None:
     """
-    Generate a secure token for offer management based on UUID and created_at date.
-    Uses HMAC-SHA256 with APP_SECRET_KEY.
+    Token of the management link of an offer: HMAC-SHA256 of its UUID and created_at with APP_SECRET_KEY.
+    None when the key is not configured, as anyone could then compute the token.
     """
-    secret = settings.APP_SECRET_KEY.encode()
+    if not settings.APP_SECRET_KEY:
+        return None
     # Using ISO format with microseconds for better uniqueness
     message = f"{offer_uuid}:{created_at.isoformat()}".encode()
-    return hmac.new(secret, message, hashlib.sha256).hexdigest()
+    return hmac.new(settings.APP_SECRET_KEY.encode(), message, hashlib.sha256).hexdigest()
+
+
+def is_offer_management_token(token: str, offer_uuid: str, created_at: datetime) -> bool:
+    expected = generate_offer_management_token(offer_uuid, created_at)
+    return expected is not None and hmac.compare_digest(token.encode(), expected.encode())
+
+
+def mailbox(email: str) -> str:
+    """Address without the variants that reach the same mailbox ("+tag", dots in Gmail); only for counting messages."""
+    local, _, domain = email.strip().lower().rpartition("@")
+    local = local.split("+", 1)[0]
+    if domain in {"gmail.com", "googlemail.com"}:
+        local, domain = local.replace(".", ""), "gmail.com"
+    return f"{local}@{domain}"
 
 
 def remove_html_tags(text):

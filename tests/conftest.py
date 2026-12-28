@@ -15,6 +15,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+ADMIN_KEY = "test-admin-key"
+
 
 def pytest_configure(config):
     """Set environment variables before tests are collected."""
@@ -23,7 +25,8 @@ def pytest_configure(config):
     os.environ.setdefault("APP_DOMAIN", "test.local")
     os.environ.setdefault("APP_ADMIN_MAIL", "admin@test.local")
     os.environ.setdefault("SLACK_WEBHOOK_URL", "http://localhost/fake-webhook")
-    os.environ.setdefault("OPENAI_API_KEY", "test_openai_key")
+    os.environ.setdefault("APP_SECRET_KEY", "test-secret")
+    os.environ.setdefault("APP_ADMIN_KEY", ADMIN_KEY)
 
 
 @pytest.fixture(scope="session")
@@ -45,10 +48,7 @@ def postgres_url_env() -> Generator[dict, None, None]:
             "DB_HOST": host,
             "DB_PORT": str(port),
             "DB_DATABASE": db,
-            "API_KEY_OPENAI": "test_openai_key",
-            "OPENAI_API_KEY": "test_openai_key",
-            "API_KEY_MAILERSEND": "test_dummy_key",
-            "MAILERSEND_API_KEY": "test_dummy_key",
+            "API_KEY_RESEND": "test_dummy_key",
             "APP_ENV": "DEV",
             "APP_URL": "http://testserver",
             "APP_DOMAIN": "test.local",
@@ -97,6 +97,12 @@ def client(app) -> Generator[TestClient, None, None]:
     with TestClient(app, base_url="http://testserver") as c:
         c.headers.update(headers)
         yield c
+
+
+@pytest.fixture()
+def admin(client) -> TestClient:
+    """The same API called by the admin panel; `client` stays an ordinary visitor."""
+    return TestClient(client.app, base_url="http://testserver", headers={**client.headers, "X-Admin-Key": ADMIN_KEY})
 
 
 @pytest.fixture

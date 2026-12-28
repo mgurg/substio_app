@@ -1,5 +1,8 @@
-from datetime import UTC, datetime
 from uuid import uuid4
+
+from tests.conftest import ADMIN_KEY
+
+ADMIN = {"X-Admin-Key": ADMIN_KEY}
 
 # --- Places Payloads ---
 
@@ -63,17 +66,6 @@ def make_place_payload(
 
 # --- Offers Payloads ---
 
-def make_offer_payload(uid: str, author: str = "john", author_uid: str = "u1") -> dict:
-    return {
-        "raw_data": "Some raw offer text about case in court with mail@mail.com",
-        "author": author,
-        "author_uid": author_uid,
-        "offer_uid": uid,
-        "timestamp": datetime.now(UTC).isoformat(),
-        "source": "bot",
-    }
-
-
 def make_offer_create_payload(description: str, email: str, author: str = "john") -> dict:
     return {
         "author": author,
@@ -90,7 +82,7 @@ def setup_test_city(client, name_prefix="TestCity") -> str:
     from app.common.text_utils import sanitize_name
 
     city_name = f"{name_prefix}-{uuid4().hex[:6]}"
-    res = client.post("/places/city", json=make_city_payload(city_name, teryt=f"SIMC-{uuid4().hex[:6]}"))
+    res = client.post("/places/city", json=make_city_payload(city_name, teryt=f"SIMC-{uuid4().hex[:6]}"), headers=ADMIN)
     assert res.status_code == 200, f"Failed to create city: {res.text}"
 
     # Search by sanitized name since GET /city/{city_name} uses it

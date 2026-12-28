@@ -6,16 +6,7 @@ from pydantic import AliasChoices, BaseModel, EmailStr, Field, model_validator
 
 from app.database.models.enums import OfferStatus, SourceType
 from app.schemas.domain.common import BaseResponse, Coordinates
-from app.schemas.domain.place import LegalRoleIndexResponse
-
-
-class OfferRawAdd(BaseModel):
-    raw_data: str
-    author: str
-    author_uid: str
-    offer_uid: str
-    timestamp: dt_datetime
-    source: SourceType
+from app.schemas.domain.place import CityIndexResponse, LegalRoleIndexResponse, PlaceIndexResponse
 
 
 class OfferAdd(BaseModel):
@@ -30,7 +21,6 @@ class OfferAdd(BaseModel):
     price: float | None = None
     description: str | None = None
     invoice: bool | None = False
-    submit_email: bool | None = False
     status: OfferStatus | None = None
     source: SourceType | None = None
     email: EmailStr | None = None
@@ -40,6 +30,10 @@ class OfferAdd(BaseModel):
         if not self.facility_uuid and not self.city_uuid:
             raise ValueError("Either city_uuid or facility_uuid must be provided")
         return self
+
+
+class OfferCreated(BaseModel):
+    email_sent: bool  # whether the management link was e-mailed to the author
 
 
 class OfferUpdate(BaseModel):
@@ -54,7 +48,6 @@ class OfferUpdate(BaseModel):
     price: float | None = None
     description: str | None = None
     invoice: bool | None = None
-    submit_email: bool | None = False
     status: OfferStatus | None = None
     email: EmailStr | None = None
     place_name: str | None = None
@@ -171,6 +164,10 @@ class RawOfferIndexResponse(BaseResponse):
     date: dt_date | None = None
     city_name: str | None = None
     place_name: str | None = None
+    invoice: bool | None = None
+    city: CityIndexResponse | None = None
+    place: PlaceIndexResponse | None = None
+    legal_roles: list[LegalRoleIndexResponse] = []
 
 
 class RawOffersPaginated(BaseResponse):

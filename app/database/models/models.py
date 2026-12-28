@@ -1,5 +1,4 @@
-from datetime import date as py_date
-from datetime import datetime, time as py_time
+from datetime import date as py_date, datetime, time as py_time
 
 import sqlalchemy as sa
 from sqlalchemy import Boolean, Column, Date, DateTime, Enum, ForeignKey, Numeric, String, Table, Text, Time, func
@@ -123,6 +122,8 @@ class Offer(BaseModel):
     visible: Mapped[bool | None] = mapped_column(Boolean())
     added_at: Mapped[datetime | None] = mapped_column(DateTime())
     valid_to: Mapped[datetime | None] = mapped_column(DateTime(), index=True)
+    # When the management link was e-mailed to the author; the daily limits count these
+    mailed_at: Mapped[datetime | None] = mapped_column(DateTime(), index=True)
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(), default=func.now(), onupdate=func.now())
     created_at: Mapped[datetime | None] = mapped_column(DateTime(), default=func.now(), index=True)
 

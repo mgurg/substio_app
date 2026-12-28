@@ -90,38 +90,9 @@ async def test_should_send_user_offer_created_email_successfully(notification_se
 
 
 @pytest.mark.asyncio
-async def test_should_send_offer_imported_email_successfully(notification_service, mock_email_notifier):
-    # Given
-    offer = MagicMock(spec=Offer)
-    offer.email = "test@example.com"
-    offer.author = "Test Author"
-    offer_uuid = uuid.uuid4()
+async def test_should_not_send_management_link_without_secret(notification_service, mock_email_notifier, monkeypatch):
+    monkeypatch.setattr("app.common.text_utils.settings", MagicMock(APP_SECRET_KEY=None))
+    offer = MagicMock(spec=Offer, uuid=uuid.uuid4(), created_at=datetime(2025, 2, 20))
 
-    mock_email_notifier.send_offer_imported_email.return_value = True
-
-    # When
-    await notification_service.send_offer_imported_email(offer, offer_uuid)
-
-    # Then
-    mock_email_notifier.send_offer_imported_email.assert_called_once_with(
-        recipient_email="test@example.com", recipient_name="Test Author", offer_uuid=str(offer_uuid)
-    )
-
-
-@pytest.mark.asyncio
-async def test_should_handle_failure_when_sending_offer_imported_email(notification_service, mock_email_notifier):
-    # Given
-    offer = MagicMock(spec=Offer)
-    offer.email = "test@example.com"
-    offer.author = None  # test default name "User"
-    offer_uuid = uuid.uuid4()
-
-    mock_email_notifier.send_offer_imported_email.return_value = False
-
-    # When
-    await notification_service.send_offer_imported_email(offer, offer_uuid)
-
-    # Then
-    mock_email_notifier.send_offer_imported_email.assert_called_once_with(
-        recipient_email="test@example.com", recipient_name="User", offer_uuid=str(offer_uuid)
-    )
+    assert await notification_service.send_user_offer_created_email(offer) is False
+    mock_email_notifier.send_user_offer_created_email.assert_not_called()

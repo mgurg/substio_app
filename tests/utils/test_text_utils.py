@@ -4,6 +4,7 @@ import pytest
 
 from app.common.text_utils import (
     generate_offer_management_token,
+    mailbox,
     remove_html_tags,
     sanitize_and_normalize_text,
     sanitize_name,
@@ -95,3 +96,9 @@ def test_should_split_street_correctly(street_input, expected_street, expected_n
 
     # Then
     assert result == (expected_street, expected_number)
+
+
+@pytest.mark.parametrize("email", ["jan.k@gmail.com", "JANK+a@gmail.com", "j.a.n.k@googlemail.com"])
+def test_should_recognise_variants_of_one_mailbox(email):
+    assert mailbox(email) == "jank@gmail.com"
+    assert mailbox("jan.k+a@example.com") == "jan.k@example.com"

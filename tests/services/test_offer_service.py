@@ -1,5 +1,4 @@
-import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -7,15 +6,15 @@ from zoneinfo import ZoneInfo
 import pytest
 import pytest_asyncio
 from fastapi import HTTPException
-from starlette.status import HTTP_400_BAD_REQUEST, HTTP_404_NOT_FOUND, HTTP_409_CONFLICT
+from starlette.status import HTTP_400_BAD_REQUEST, HTTP_404_NOT_FOUND
 
 from app.database.models.enums import OfferStatus, SourceType
-from app.database.models.models import City, LegalRole, Offer
+from app.database.models.models import City, Offer
 from app.repositories.city_repo import CityRepo
 from app.repositories.legal_role_repo import LegalRoleRepo
 from app.repositories.offer_repo import OfferRepo
 from app.repositories.place_repo import PlaceRepo
-from app.schemas.domain.offer import OfferAdd, OfferRawAdd, OfferUpdate
+from app.schemas.domain.offer import OfferAdd, OfferUpdate
 from app.services.email_validation_service import EmailValidationService
 from app.services.offer_service import OfferService
 from app.services.offers.offer_notification_service import OfferNotificationService
@@ -23,7 +22,10 @@ from app.services.offers.offer_notification_service import OfferNotificationServ
 
 @pytest_asyncio.fixture
 def offer_repo_mock():
-    return AsyncMock(spec=OfferRepo)
+    repo = AsyncMock(spec=OfferRepo)
+    repo.recipients_last_day.return_value = []
+    repo.get_by_uuid.return_value = MagicMock(spec=Offer, id=1, email="author@example.com")
+    return repo
 
 
 @pytest_asyncio.fixture
@@ -54,13 +56,6 @@ def email_notifier_mock():
 
 
 @pytest_asyncio.fixture
-def ai_parser_mock():
-    # If there is a base class for ai_parser, it should be used here.
-    # For now, keeping it as a generic AsyncMock but better than nothing.
-    return AsyncMock()
-
-
-@pytest_asyncio.fixture
 def email_validator_mock():
     return MagicMock(spec=EmailValidationService)
 
@@ -76,7 +71,6 @@ def service(
     place_repo_mock,
     city_repo_mock,
     legal_role_repo_mock,
-    ai_parser_mock,
     email_validator_mock,
     notification_service_mock,
 ):
@@ -85,7 +79,6 @@ def service(
         place_repo=place_repo_mock,
         city_repo=city_repo_mock,
         legal_role_repo=legal_role_repo_mock,
-        ai_parser=ai_parser_mock,
         email_validator=email_validator_mock,
         notification_service=notification_service_mock,
     )
@@ -106,7 +99,7 @@ async def test_should_trigger_email_notification_when_offer_created(service, off
         hour_str="10:00",
     )
 
-    new_offer_mock = MagicMock(spec=Offer)
+    new_offer_mock = MagicMock(spec=Offer, id=1, email="test@example.com")
     offer_repo_mock.get_by_uuid.return_value = new_offer_mock
     email_validator_mock.should_send_user_offer_creation_email.return_value = True
 
@@ -241,72 +234,6 @@ async def test_should_reject_offer_update_with_invalid_date(service, offer_repo_
 
 
 @pytest.mark.asyncio
-async def test_should_raise_404_when_parsing_offer_without_raw_data(service, offer_repo_mock):
-    offer_uuid = uuid4()
-    offer_repo_mock.get_by_uuid.return_value = MagicMock(spec=Offer, raw_data=None)
-
-    with pytest.raises(HTTPException) as exc:
-        await service.parse_raw_offer(offer_uuid)
-    assert exc.value.status_code == HTTP_404_NOT_FOUND
-
-
-@pytest.mark.asyncio
-async def test_should_skip_accepting_raw_offer_when_already_active(service, offer_repo_mock):
-    offer_uuid = uuid4()
-    offer_repo_mock.get_by_uuid.return_value = MagicMock(spec=Offer, id=1, status=OfferStatus.ACTIVE)
-
-    await service.accept_raw_offer(offer_uuid)
-
-    offer_repo_mock.update.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_should_send_email_on_offer_update_when_validator_allows(
-    service,
-    offer_repo_mock,
-    legal_role_repo_mock,
-    notification_service_mock,
-    email_validator_mock,
-):
-    offer_uuid = uuid4()
-    db_offer = MagicMock(
-        spec=Offer,
-        id=1,
-        uuid="offer-uuid",
-        legal_roles=[],
-        place=None,
-        city=None,
-        status=OfferStatus.NEW,
-        email="old@example.com",
-        source=SourceType.BOT,
-    )
-    updated_offer = MagicMock(spec=Offer, email="new@example.com", author="Ann", status=OfferStatus.ACTIVE)
-    offer_repo_mock.get_by_uuid.side_effect = [db_offer, updated_offer]
-    legal_role_repo_mock.get_by_uuids.return_value = [MagicMock(spec=LegalRole, uuid=uuid4())]
-    email_validator_mock.should_send_offer_email.return_value = True
-    notification_service_mock.send_offer_imported_email.return_value = True
-
-    offer_update = OfferUpdate(
-        description="Updated",
-        date="2025-02-02",
-        hour="09:00",
-        roles=[uuid4()],
-        submit_email=True,
-    )
-
-    await service.update_offers(offer_uuid, offer_update)
-
-    offer_repo_mock.update.assert_awaited_once()
-    assert offer_repo_mock.update.call_args.args[0] == 1
-    assert offer_repo_mock.update.call_args.kwargs["description"] == "Updated"
-    assert db_offer.legal_roles == legal_role_repo_mock.get_by_uuids.return_value
-    notification_service_mock.send_offer_imported_email.assert_awaited_once_with(
-        updated_offer,
-        "offer-uuid",
-    )
-
-
-@pytest.mark.asyncio
 async def test_should_ignore_null_status_during_offer_update(service, offer_repo_mock):
     offer_uuid = uuid4()
     db_offer = MagicMock(
@@ -327,3 +254,37 @@ async def test_should_ignore_null_status_during_offer_update(service, offer_repo
     # Check that status was NOT changed to None on the model
     assert db_offer.status == OfferStatus.NEW
     assert db_offer.description == "New Desc"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change, moved",
+    [
+        ({"description": "New"}, False),
+        ({"date": "2030-03-01", "hour": "10:00"}, False),
+        ({"date": "2030-03-02"}, True),
+        ({"hour": None}, True),
+        ({"status": OfferStatus.ACTIVE}, False),
+    ],
+)
+async def test_should_move_valid_to_only_when_date_or_hour_changes(service, offer_repo_mock, change, moved):
+    before = datetime(2030, 3, 1, 9, tzinfo=UTC)
+    db_offer = MagicMock(
+        spec=Offer, id=1, status=OfferStatus.REJECTED, date=date(2030, 3, 1), hour=time(10), valid_to=before
+    )
+    offer_repo_mock.get_by_uuid.return_value = db_offer
+
+    await service.update_offers(uuid4(), OfferUpdate(**change))
+
+    assert (db_offer.valid_to != before) is moved
+
+
+@pytest.mark.asyncio
+async def test_should_renew_undated_offer_when_restored(service, offer_repo_mock):
+    expired = datetime(2020, 1, 1, tzinfo=UTC)
+    db_offer = MagicMock(spec=Offer, id=1, status=OfferStatus.REJECTED, date=None, hour=None, valid_to=expired)
+    offer_repo_mock.get_by_uuid.return_value = db_offer
+
+    await service.update_offers(uuid4(), OfferUpdate(status=OfferStatus.ACTIVE))
+
+    assert db_offer.valid_to > datetime.now(UTC)

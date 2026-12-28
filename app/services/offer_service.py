@@ -4,26 +4,27 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException
 from loguru import logger
 from sqlalchemy import Sequence
-from starlette.status import HTTP_400_BAD_REQUEST, HTTP_404_NOT_FOUND, HTTP_409_CONFLICT
+from starlette.status import HTTP_400_BAD_REQUEST
 
-from app.core.config import get_settings
+from app.common.text_utils import is_offer_management_token, mailbox
+from app.core.exceptions import NotFoundError
 from app.database.models.enums import OfferStatus, SourceType
 from app.database.models.models import Offer
-from app.infrastructure.ai.parsers.base import AIParser
 from app.repositories.city_repo import CityRepo
 from app.repositories.filters.offer_filters import OfferFilters
 from app.repositories.legal_role_repo import LegalRoleRepo
 from app.repositories.offer_repo import OfferRepo
 from app.repositories.place_repo import PlaceRepo
-from app.schemas.domain.ai import ParseResponse
-from app.schemas.domain.offer import OfferAdd, OfferRawAdd, OfferUpdate
+from app.schemas.domain.offer import OfferAdd, OfferUpdate
 from app.services.email_validation_service import EmailValidationService
 from app.services.offers.offer_date_handler import OfferDateHandler
 from app.services.offers.offer_location_mapper import OfferLocationMapper
 from app.services.offers.offer_notification_service import OfferNotificationService
 from app.services.offers.offer_role_mapper import OfferRoleMapper
 
-settings = get_settings()
+# Resend free plan: 100 e-mails a day, shared with LB, which takes at most 80.
+OFFER_EMAILS_PER_RECIPIENT_PER_DAY = 3
+OFFER_EMAILS_PER_DAY = 20
 
 
 class OfferService:
@@ -33,7 +34,6 @@ class OfferService:
         place_repo: PlaceRepo,
         city_repo: CityRepo,
         legal_role_repo: LegalRoleRepo,
-        ai_parser: AIParser,
         email_validator: EmailValidationService,
         notification_service: OfferNotificationService,
     ) -> None:
@@ -41,40 +41,11 @@ class OfferService:
         self.place_repo = place_repo
         self.city_repo = city_repo
         self.legal_role_repo = legal_role_repo
-        self.ai_parser = ai_parser
         self.email_validator = email_validator
         self.notification_service = notification_service
 
-    async def create_raw_offer(self, offer: OfferRawAdd) -> None:
-        db_offer = await self.offer_repo.get_by_offer_uid(offer.offer_uid)
-        if db_offer:
-            raise HTTPException(status_code=HTTP_409_CONFLICT, detail=f"Offer with {offer.offer_uid} already exists")
-
-        from app.utils.email_utils import extract_and_fix_email
-
-        email = None
-        if isinstance(offer.raw_data, str):
-            email = extract_and_fix_email(offer.raw_data)
-
-        offer_data = {
-            "uuid": str(uuid4()),
-            "author": offer.author,
-            "author_uid": offer.author_uid,
-            "offer_uid": offer.offer_uid,
-            "raw_data": offer.raw_data,
-            "added_at": offer.timestamp,
-            "source": offer.source,
-            "status": OfferStatus.POSTPONED,
-        }
-
-        if email:
-            offer_data["email"] = email
-            offer_data["status"] = OfferStatus.NEW
-
-        await self.offer_repo.create(**offer_data)
-        return None
-
-    async def create_offer(self, offer_add: OfferAdd):
+    async def create_offer(self, offer_add: OfferAdd) -> bool:
+        """Create an offer. Returns whether the management link was e-mailed to its author."""
         offer_uuid = str(uuid4())
         offer_data = offer_add.model_dump(exclude_unset=True)
         relations = self._extract_offer_relations(offer_data)
@@ -95,28 +66,28 @@ class OfferService:
 
         # Notify via Email if conditions met
         new_offer = await self.offer_repo.get_by_uuid(UUID(offer_uuid))
-        if self.email_validator.should_send_user_offer_creation_email(new_offer):
-            await self.notification_service.send_user_offer_created_email(new_offer)
+        if not self.email_validator.should_send_user_offer_creation_email(new_offer):
+            return False
+        if not await self._within_email_limits(new_offer):
+            logger.warning(f"Skipping email sending for offer {offer_uuid}: daily limit reached")
+            return False
+        # Counted before sending, which takes a while: other requests must already see it
+        await self.offer_repo.set_mailed(new_offer.id, True)
+        sent = await self.notification_service.send_user_offer_created_email(new_offer)
+        if not sent:
+            await self.offer_repo.set_mailed(new_offer.id, False)
+        return sent
 
-        return None
-
-    async def parse_raw_offer(self, offer_uuid: UUID) -> ParseResponse:
-        """Parse raw offer data using the configured AI parser."""
-        db_offer = await self.offer_repo.get_by_uuid(offer_uuid)
-
-        if not db_offer.raw_data:
-            raise HTTPException(status_code=HTTP_404_NOT_FOUND, detail=f"Offer `{offer_uuid}` has no data to parse!")
-
-        try:
-            return await self.ai_parser.parse_offer(db_offer.raw_data)
-        except HTTPException:
-            raise
-        except Exception as e:
-            logger.error(f"Error parsing offer {offer_uuid}: {e}")
-            return ParseResponse(success=False, error=str(e), data=None)
+    async def _within_email_limits(self, offer: Offer) -> bool:
+        """The address is not confirmed, so do not let anybody flood somebody else's mailbox."""
+        recipients = [mailbox(email) for email in await self.offer_repo.recipients_last_day() if email]
+        return (
+            len(recipients) < OFFER_EMAILS_PER_DAY
+            and recipients.count(mailbox(offer.email or "")) < OFFER_EMAILS_PER_RECIPIENT_PER_DAY
+        )
 
     async def update_offers(self, offer_uuid: UUID, offer_update: OfferUpdate) -> None:
-        db_offer = await self.offer_repo.get_by_uuid(offer_uuid, ["legal_roles", "place"])
+        db_offer = await self.offer_repo.get_by_uuid(offer_uuid, ["legal_roles", "place", "city"])
 
         update_data = offer_update.model_dump(exclude_unset=True)
         # Ensure status is not set to None if it's passed as null in JSON
@@ -125,31 +96,45 @@ class OfferService:
 
         # Extract special fields
         relations = self._extract_offer_relations(update_data)
-        submit_email = update_data.pop("submit_email", None)
+        reactivated = update_data.get("status") == OfferStatus.ACTIVE and db_offer.status != OfferStatus.ACTIVE
 
         # Apply basic updates
         for field, value in update_data.items():
             setattr(db_offer, field, value)
 
         # Handle complex updates through helper methods
-        await self._update_datetime_fields(db_offer, relations["date_str"], relations["hour_str"])
+        self._update_datetime_fields(db_offer, relations, offer_update.model_fields_set, reactivated)
         await OfferRoleMapper.update_legal_roles(db_offer, self.legal_role_repo, relations["roles_uuids"])
+        self._clear_previous_location(db_offer, relations)
         await self._update_facility(db_offer, relations["facility_uuid"], relations["place_name"])
         await self._update_city(db_offer, relations["city_uuid"], relations["city_name"])
 
         await self.offer_repo.update(db_offer.id, **update_data)
-        updated_offer = await self.offer_repo.get_by_uuid(offer_uuid, [])
-
-        # Send email if needed
-        if self.email_validator.should_send_offer_email(updated_offer, db_offer, submit_email):
-            await self.notification_service.send_offer_imported_email(updated_offer, db_offer.uuid)
 
         return None
 
-    async def _update_datetime_fields(self, db_offer: Offer, date_str: str | None, hour_str: str | None) -> None:
-        """Handle date/hour parsing and valid_to computation"""
-        date_obj, hour_obj = OfferDateHandler.parse_date_hour(date_str, hour_str)
-        self._apply_datetime_fields(db_offer, date_obj, hour_obj)
+    def _update_datetime_fields(self, db_offer: Offer, relations: dict, given: set[str], reactivated: bool) -> None:
+        """Set the given date and hour; valid_to moves only when they change, not with every edit."""
+        date_obj, hour_obj = OfferDateHandler.parse_date_hour(relations["date_str"], relations["hour_str"])
+        before = (db_offer.date, db_offer.hour)
+        if "date" in given:
+            db_offer.date = date_obj
+        if "hour" in given:
+            db_offer.hour = hour_obj
+
+        changed = (db_offer.date, db_offer.hour) != before
+        if changed or db_offer.valid_to is None or (reactivated and db_offer.date is None):
+            db_offer.valid_to = OfferDateHandler.compute_valid_to(db_offer.date, db_offer.hour)
+
+    def _clear_previous_location(self, db_offer: Offer, relations: dict) -> None:
+        """An offer moved from a court to another place (or back) must not keep the previous one."""
+        if relations["city_uuid"] is not None and relations["facility_uuid"] is None:
+            if db_offer.place is not None:  # otherwise the name is of the other place, e.g. a notary's office
+                db_offer.place_name = None
+            db_offer.place = None
+        elif relations["facility_uuid"] is not None and relations["city_uuid"] is None:
+            db_offer.city = None
+            db_offer.city_name = None
 
     async def _update_facility(self, db_offer: Offer, facility_uuid: UUID | None, place_name: str | None) -> None:
         """Update facility/place if provided"""
@@ -204,29 +189,32 @@ class OfferService:
 
     async def get_offer_email(self, offer_uuid: UUID) -> str:
         db_offer = await self.offer_repo.get_by_uuid(offer_uuid)
-        if not db_offer.email:
-            logger.error(f"No email found for offer with UUID: {offer_uuid}")
+        if not db_offer.email or db_offer.status != OfferStatus.ACTIVE:
+            logger.warning(f"No email found for offer with UUID: {offer_uuid}")
             raise HTTPException(status_code=HTTP_400_BAD_REQUEST, detail="No email found")
         return db_offer.email
+
+    async def get_public_offer(self, offer_uuid: UUID) -> Offer:
+        """An offer for visitors: a withdrawn or rejected one looks like a missing one."""
+        db_offer = await self.get_offer_by_id(offer_uuid)
+        if db_offer.status != OfferStatus.ACTIVE:
+            raise NotFoundError("Offer", str(offer_uuid))
+        return db_offer
 
     async def get_offer_by_id(self, offer_uuid: UUID) -> Offer:
         return await self.offer_repo.get_by_uuid(offer_uuid, ["legal_roles", "place", "city"])
 
-    async def accept_raw_offer(self, offer_uuid: UUID) -> None:
-        db_offer = await self.offer_repo.get_by_uuid(offer_uuid)
-        if db_offer.status == OfferStatus.REJECTED:
-            raise HTTPException(status_code=HTTP_409_CONFLICT, detail="Cannot accept rejected offer")
-        if db_offer.status == OfferStatus.ACTIVE:
-            return None
-        await self.offer_repo.update(db_offer.id, **{"status": OfferStatus.ACTIVE})
+    async def get_managed_offer(self, offer_uuid: UUID, token: str) -> Offer:
+        """The offer for its author, who has the token from the e-mail. A wrong token looks like a missing offer."""
+        db_offer = await self.offer_repo.get_by_uuid(offer_uuid, ["legal_roles", "place", "city"])
+        if db_offer.created_at is None or not is_offer_management_token(token, str(db_offer.uuid), db_offer.created_at):
+            raise NotFoundError("Offer", str(offer_uuid))
+        return db_offer
 
-        return None
-
-    async def reject_raw_offer(self, offer_uuid: UUID) -> None:
-        db_offer = await self.offer_repo.get_by_uuid(offer_uuid)
-        await self.offer_repo.update(db_offer.id, **{"status": OfferStatus.REJECTED})
-
-        return None
+    async def cancel_managed_offer(self, offer_uuid: UUID, token: str) -> None:
+        db_offer = await self.get_managed_offer(offer_uuid, token)
+        if db_offer.status not in {OfferStatus.REJECTED, OfferStatus.SPAM}:
+            await self.offer_repo.update(db_offer.id, status=OfferStatus.REJECTED)
 
     async def get_legal_roles(self):
         return await self.legal_role_repo.get_all()
@@ -262,13 +250,6 @@ class OfferService:
         if hour_obj:
             offer_data["hour"] = hour_obj
         offer_data["valid_to"] = OfferDateHandler.compute_valid_to(date_obj, hour_obj)
-
-    def _apply_datetime_fields(self, db_offer: Offer, date_obj: date | None, hour_obj: time | None) -> None:
-        if date_obj:
-            db_offer.date = date_obj
-        if hour_obj:
-            db_offer.hour = hour_obj
-        db_offer.valid_to = OfferDateHandler.compute_valid_to(date_obj, hour_obj)
 
     async def _apply_offer_location_data(
         self, offer_data: dict, facility_uuid: UUID | None, city_uuid: UUID | None, place_name: str | None, city_name: str | None

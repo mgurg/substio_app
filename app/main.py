@@ -1,3 +1,4 @@
+import logging
 import os
 from datetime import UTC, datetime
 from typing import Any
@@ -8,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from sentry_sdk.integrations.logging import ignore_logger, ignore_logger_for_events
+from sentry_sdk.integrations.loguru import LoguruIntegration
 from sentry_sdk.integrations.sqlalchemy import SqlalchemyIntegration
 from starlette.status import HTTP_200_OK
 
@@ -16,6 +18,7 @@ from app.controller.places import place_router
 from app.core.auth import check_token
 from app.core.config import get_settings
 from app.core.exceptions import ConflictError, NotFoundError
+from app.core.sentry_privacy import mask_secrets
 from app.schemas.domain.common import HealthCheck
 
 settings = get_settings()
@@ -89,11 +92,10 @@ def traces_sampler(sampling_context: dict[str, Any]) -> float:
 
 if settings.APP_ENV == "PROD":
     commit = os.getenv("SOURCE_COMMIT")  # set by Coolify ("Include Source Commit in Build")
-    # Access-log lines carry the client IP and the request line; MailerSend's error lines can quote
-    # the response body. Keep both out of breadcrumbs and events (ignore_logger covers only Sentry Logs).
-    for noisy_logger in ("uvicorn.access", "mailersend"):
-        ignore_logger_for_events(noisy_logger)
-        ignore_logger(noisy_logger)
+    # Access-log lines carry the client IP and the request line. Keep them out of breadcrumbs and
+    # events too (ignore_logger covers only Sentry Logs).
+    ignore_logger_for_events("uvicorn.access")
+    ignore_logger("uvicorn.access")
     sentry_sdk.init(
         dsn=settings.SENTRY_DSN,
         environment=settings.APP_ENV.lower(),
@@ -102,7 +104,15 @@ if settings.APP_ENV == "PROD":
         traces_sampler=traces_sampler,
         profile_session_sample_rate=0.1,
         profile_lifecycle="trace",
-        integrations=[SqlalchemyIntegration()],  # FastAPI and Starlette integrations are enabled automatically
+        before_send=mask_secrets,
+        before_send_span=mask_secrets,
+        before_breadcrumb=mask_secrets,
+        # FastAPI and Starlette integrations are enabled automatically, Loguru is not: without it
+        # logger.error() (e.g. an e-mail that was not sent) never reaches Sentry. Errors only.
+        integrations=[
+            SqlalchemyIntegration(),
+            LoguruIntegration(level=None, breadcrumb_level=None, event_level=logging.ERROR),
+        ],
     )
 
 # Built after sentry_sdk.init: the FastAPI integration instruments applications created later.

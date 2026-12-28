@@ -4,6 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends
 
+from app.core.auth import require_admin
 from app.core.dependencies import get_place_service
 from app.database.models.models import City, Place
 from app.schemas.domain.place import CityAdd, CityIndexResponse, PlaceAdd, PlaceIndexResponse
@@ -15,14 +16,14 @@ place_router = APIRouter()
 placeServiceDependency = Annotated[PlaceService, Depends(get_place_service)]
 
 
-@place_router.post("/")
+@place_router.post("/", dependencies=[Depends(require_admin)])
 async def create_place(place_service: placeServiceDependency, place_add: PlaceAdd):
     await place_service.create(place_add)
 
     return None
 
 
-@place_router.post("/city")
+@place_router.post("/city", dependencies=[Depends(require_admin)])
 async def create_city(place_service: placeServiceDependency, city: CityAdd):
     await place_service.create_city(city)
 

@@ -70,6 +70,12 @@ def test_should_compute_valid_to_with_date_and_hour_in_dst():
     assert result == expected_utc
 
 
+def test_should_be_valid_until_end_of_day_without_hour():
+    result = OfferDateHandler.compute_valid_to(date(2027, 3, 1), None)
+
+    assert result == datetime(2027, 3, 1, 22, 59, tzinfo=UTC)
+
+
 def test_should_return_default_when_computing_valid_to_with_none():
     # When
     result = OfferDateHandler.compute_valid_to(None, None)

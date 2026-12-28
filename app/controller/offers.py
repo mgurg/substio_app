@@ -2,20 +2,20 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from starlette.status import HTTP_201_CREATED, HTTP_204_NO_CONTENT
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from starlette.status import HTTP_201_CREATED, HTTP_204_NO_CONTENT, HTTP_403_FORBIDDEN
 
+from app.core.auth import is_admin, require_admin
 from app.core.dependencies import get_offer_service
-from app.database.models.enums import OfferStatus
+from app.database.models.enums import OfferStatus, SourceType
 from app.repositories.filters.offer_filters import OfferFilters
-from app.schemas.domain.ai import ParseResponse
 from app.schemas.domain.common import Coordinates
 from app.schemas.domain.offer import (
     OfferAdd,
+    OfferCreated,
     OfferEmail,
     OfferIndexResponse,
     OfferMapResponse,
-    OfferRawAdd,
     OffersCount,
     OffersPaginated,
     OfferUpdate,
@@ -43,13 +43,17 @@ async def offers_count(offer_service: offerServiceDependency) -> OffersCount:
 
 
 @offer_router.post("", status_code=HTTP_201_CREATED)
-async def create_offer(offer_service: offerServiceDependency, offer_add: OfferAdd) -> None:
-    await offer_service.create_offer(offer_add)
+async def create_offer(
+    offer_service: offerServiceDependency, offer_add: OfferAdd, admin: Annotated[bool, Depends(is_admin)]
+) -> OfferCreated:
+    # An offer added by the admin on somebody's behalf has the source `bot`; it never sends an e-mail.
+    if not admin and (offer_add.source == SourceType.BOT or offer_add.status not in {None, OfferStatus.ACTIVE}):
+        raise HTTPException(status_code=HTTP_403_FORBIDDEN, detail="Admin key required")
 
-    return None
+    return OfferCreated(email_sent=await offer_service.create_offer(offer_add))
 
 
-@offer_router.patch("/{offer_uuid}", status_code=HTTP_204_NO_CONTENT)
+@offer_router.patch("/{offer_uuid}", status_code=HTTP_204_NO_CONTENT, dependencies=[Depends(require_admin)])
 async def update_offer(offer_service: offerServiceDependency, offer_uuid: UUID, offer_update: OfferUpdate) -> None:
     return await offer_service.update_offers(offer_uuid, offer_update)
 
@@ -96,7 +100,7 @@ async def list_offers(
     return OffersPaginated(data=db_offers, count=count, offset=offset, limit=limit)
 
 
-@offer_router.get("/raw")
+@offer_router.get("/raw", dependencies=[Depends(require_admin)])
 async def list_raw_offers(
     offer_service: offerServiceDependency,
     search: Annotated[str | None, Query(max_length=50)] = None,
@@ -126,7 +130,7 @@ async def list_map_offers(offer_service: offerServiceDependency) -> list[OfferMa
 
 @offer_router.get("/{offer_uuid}")
 async def get_offer_by_id(offer_service: offerServiceDependency, offer_uuid: UUID) -> OfferIndexResponse:
-    return await offer_service.get_offer_by_id(offer_uuid)
+    return await offer_service.get_public_offer(offer_uuid)
 
 
 @offer_router.get("/{offer_uuid}/email")
@@ -136,33 +140,25 @@ async def get_offer_email(offer_service: offerServiceDependency, offer_uuid: UUI
     return OfferEmail(email=email)
 
 
-@offer_router.get("/{offer_uuid}/similar")
+@offer_router.get("/{offer_uuid}/similar", dependencies=[Depends(require_admin)])
 async def get_similar_offers_by_user(offer_service: offerServiceDependency, offer_uuid: UUID) -> list[SimilarOfferIndexResponse]:
     return await offer_service.get_similar_offers(offer_uuid)
 
 
-@offer_router.post("/raw", status_code=HTTP_201_CREATED)
-async def create_raw_offer(offer_service: offerServiceDependency, offer_add: OfferRawAdd) -> None:
-    await offer_service.create_raw_offer(offer_add)
-
-    return None
-
-
-@offer_router.get("/raw/{offer_uuid}")
+@offer_router.get("/raw/{offer_uuid}", dependencies=[Depends(require_admin)])
 async def get_raw_offer(offer_service: offerServiceDependency, offer_uuid: UUID) -> RawOfferIndexResponse:
     return await offer_service.get_offer_by_id(offer_uuid)
 
 
-@offer_router.get("/raw/{offer_uuid}/parse")
-async def parse_raw_offer(offer_service: offerServiceDependency, offer_uuid: UUID) -> ParseResponse:
-    return await offer_service.parse_raw_offer(offer_uuid)
+@offer_router.get("/{offer_uuid}/manage")
+async def get_managed_offer(
+    offer_service: offerServiceDependency, offer_uuid: UUID, x_offer_token: Annotated[str, Header()]
+) -> OfferIndexResponse:
+    return await offer_service.get_managed_offer(offer_uuid, x_offer_token)
 
 
-@offer_router.patch("/raw/{offer_uuid}/accept", status_code=HTTP_204_NO_CONTENT)
-async def accept_offer(offer_service: offerServiceDependency, offer_uuid: UUID) -> None:
-    return await offer_service.accept_raw_offer(offer_uuid)
-
-
-@offer_router.patch("/raw/{offer_uuid}/reject", status_code=HTTP_204_NO_CONTENT)
-async def reject_offer(offer_service: offerServiceDependency, offer_uuid: UUID) -> None:
-    return await offer_service.reject_raw_offer(offer_uuid)
+@offer_router.post("/{offer_uuid}/cancel", status_code=HTTP_204_NO_CONTENT)
+async def cancel_managed_offer(
+    offer_service: offerServiceDependency, offer_uuid: UUID, x_offer_token: Annotated[str, Header()]
+) -> None:
+    return await offer_service.cancel_managed_offer(offer_uuid, x_offer_token)
