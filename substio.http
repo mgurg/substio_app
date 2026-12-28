@@ -84,6 +84,7 @@ Authorization: {{token}}
 
 ### POST PLACE
 POST http://localhost:5000/places/
+X-Admin-Key: {{admin_key}}
 Accept: application/json
 Cache-Control: no-cache
 Content-Type: application/json
@@ -109,6 +110,7 @@ Authorization: {{token}}
 
 ### POST PLACE
 POST http://localhost:5000/places/
+X-Admin-Key: {{admin_key}}
 Accept: application/json
 Cache-Control: no-cache
 Content-Type: application/json
@@ -135,6 +137,7 @@ Authorization: {{token}}
 
 ### POST CITY
 POST http://localhost:5000/places/city
+X-Admin-Key: {{admin_key}}
 Accept: application/json
 Cache-Control: no-cache
 Content-Type: application/json

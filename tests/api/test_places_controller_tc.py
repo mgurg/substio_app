@@ -5,14 +5,14 @@ from tests.utils.test_helpers import make_city_payload, make_place_payload
 
 
 @pytest.mark.integration
-def test_should_create_and_search_cities(client):
+def test_should_create_and_search_cities(client, admin):
     # Given
     city1_payload = make_city_payload("Warszawa", teryt="SIMC-1")
     city2_payload = make_city_payload("Warka", teryt="SIMC-2", lat=51.78, lon=21.19)
 
     # When
-    r1 = client.post("/places/city", json=city1_payload)
-    r2 = client.post("/places/city", json=city2_payload)
+    r1 = admin.post("/places/city", json=city1_payload)
+    r2 = admin.post("/places/city", json=city2_payload)
     res = client.get("/places/city/war")
 
     # Then
@@ -52,13 +52,13 @@ def test_should_validate_search_length(client, endpoint, search_term):
 
 
 @pytest.mark.integration
-def test_should_return_409_on_duplicate_city(client):
+def test_should_return_409_on_duplicate_city(client, admin):
     # Given
     payload = make_city_payload("Radom", teryt="SIMC-DUP")
-    client.post("/places/city", json=payload)
+    admin.post("/places/city", json=payload)
 
     # When
-    r2 = client.post("/places/city", json=payload)
+    r2 = admin.post("/places/city", json=payload)
 
     # Then
     assert r2.status_code == 409
@@ -66,13 +66,13 @@ def test_should_return_409_on_duplicate_city(client):
 
 
 @pytest.mark.integration
-def test_should_create_place_and_get_by_uuid(client):
+def test_should_create_place_and_get_by_uuid(client, admin):
     # Given
-    client.post("/places/city", json=make_city_payload("Alpha City", teryt="SIMC-A1"))
+    admin.post("/places/city", json=make_city_payload("Alpha City", teryt="SIMC-A1"))
     place_payload = make_place_payload("Test Place Alpha", city="Alpha City")
 
     # When
-    pr = client.post("/places/", json=place_payload)
+    pr = admin.post("/places/", json=place_payload)
     res = client.get("/places/facility/test place")
     facilities = res.json()
     place_uuid = facilities[0]["uuid"]
@@ -91,13 +91,13 @@ def test_should_create_place_and_get_by_uuid(client):
 
 
 @pytest.mark.integration
-def test_should_return_409_on_duplicate_place(client):
+def test_should_return_409_on_duplicate_place(client, admin):
     # Given
     payload = make_place_payload("Duplicate Court", lat=52.23, lon=21.01)
-    client.post("/places/", json=payload)
+    admin.post("/places/", json=payload)
 
     # When
-    r2 = client.post("/places/", json=payload)
+    r2 = admin.post("/places/", json=payload)
 
     # Then
     assert r2.status_code == 409
@@ -105,9 +105,9 @@ def test_should_return_409_on_duplicate_place(client):
 
 
 @pytest.mark.integration
-def test_should_get_city_by_uuid(client):
+def test_should_get_city_by_uuid(client, admin):
     # Given
-    client.post("/places/city", json=make_city_payload("Gamma", teryt="SIMC-G1"))
+    admin.post("/places/city", json=make_city_payload("Gamma", teryt="SIMC-G1"))
     res = client.get("/places/city/gam")
     cities = res.json()
     city_uuid = cities[0]["uuid"]
@@ -125,21 +125,21 @@ def test_should_get_city_by_uuid(client):
 
 
 @pytest.mark.integration
-def test_should_return_correct_fields_in_place_index(client):
+def test_should_return_correct_fields_in_place_index(client, admin):
     # Given
     city_name = "Rawicz"
     street_name = "ul. Ignacego Buszy"
     street_number = "5"
     place_name = "Sąd Rejonowy w Rawiczu"
 
-    client.post("/places/city", json=make_city_payload(city_name, teryt="SIMC-RAW"))
+    admin.post("/places/city", json=make_city_payload(city_name, teryt="SIMC-RAW"))
 
     payload = make_place_payload(place_name, city=city_name)
     payload["address"]["street_name"] = street_name
     payload["address"]["street_number"] = street_number
 
     # When
-    create_res = client.post("/places/", json=payload)
+    create_res = admin.post("/places/", json=payload)
     search_res = client.get(f"/places/facility/{place_name[:10].lower()}")
     facilities = search_res.json()
     # Find our specific place in the results
@@ -159,3 +159,13 @@ def test_should_return_correct_fields_in_place_index(client):
     assert place["city"] == city_name
     assert place["street_name"] == street_name
     assert place["street_number"] == street_number
+
+
+@pytest.mark.integration
+def test_should_let_only_admin_add_places_and_cities(client):
+    city = make_city_payload("Forbidden City", teryt="SIMC-FORBIDDEN")
+    place = make_place_payload("Forbidden Place")
+
+    assert client.post("/places/city", json=city).status_code == 403
+    assert client.post("/places/", json=place).status_code == 403
+    assert client.get("/places/city/forbidden").json() == []

@@ -7,6 +7,7 @@ from pydantic import EmailStr
 from app.infrastructure.notifications.slack.factory import get_slack_notifier
 from app.infrastructure.notifications.slack.slack_notifier_base import SlackNotifierBase
 from tests.utils.test_helpers import (
+    ADMIN,
     create_test_offer,
     make_city_payload,
     make_offer_create_payload,
@@ -169,7 +170,7 @@ def test_should_create_offer_without_city_uuid_successfully(client_with_override
         "city": "TestCity",
         "coordinates": {"lat": 52.2297, "lon": 21.0122},
     }
-    client_with_overrides.post("/places/", json=facility_payload)
+    client_with_overrides.post("/places/", json=facility_payload, headers=ADMIN)
 
     fac_resp = client_with_overrides.get(f"/places/facility/{facility_name}")
     facility_uuid = fac_resp.json()[0]["uuid"]
@@ -332,7 +333,7 @@ def test_should_create_offer_for_court_with_facility_and_place_name(client_with_
         "city": "Rawicz",
         "coordinates": {"lat": 51.609, "lon": 16.858},
     }
-    client_with_overrides.post("/places/", json=facility_payload)
+    client_with_overrides.post("/places/", json=facility_payload, headers=ADMIN)
     fac_resp = client_with_overrides.get(f"/places/facility/{facility_name}")
     facility_uuid = fac_resp.json()[0]["uuid"]
 
@@ -768,7 +769,7 @@ def test_should_find_nearby_offers_with_location_filtering(client_with_overrides
     city_name = f"LocationCity-{uuid4().hex[:6]}"
     lat, lon = 52.0, 21.0
     city_payload = make_city_payload(city_name, teryt=f"SIMC-{uuid4().hex[:6]}", lat=lat, lon=lon)
-    client_with_overrides.post("/places/city", json=city_payload)
+    client_with_overrides.post("/places/city", json=city_payload, headers=ADMIN)
 
     city_uuid = client_with_overrides.get(f"/places/city/{city_name}").json()[0]["uuid"]
 

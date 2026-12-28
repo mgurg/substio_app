@@ -42,7 +42,7 @@ The health endpoint returns `{"status":"OK"}`. With OpenAPI enabled, the interac
 | `/offers/raw` | Admin: list and view all offers |
 | `/places` | Look up cities and facilities |
 
-Offer and place routes require an `Authorization: Bearer <token>` header with any 31 characters, which is not a protection. Admin routes (`/offers/raw`, `PATCH /offers/{uuid}`, `/offers/{uuid}/similar`) also require `X-Admin-Key` equal to `APP_ADMIN_KEY`. See the route definitions in [`app/controller/`](app/controller/) for available operations and parameters.
+Offer and place routes require an `Authorization: Bearer <token>` header with any 31 characters, which is not a protection. Admin routes (`/offers/raw`, `PATCH /offers/{uuid}`, `/offers/{uuid}/similar`, `POST /places`) also require `X-Admin-Key` equal to `APP_ADMIN_KEY`. See the route definitions in [`app/controller/`](app/controller/) for available operations and parameters.
 
 ## Develop and test
 

@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 import re
 
 import requests
@@ -10,7 +11,11 @@ from requests import RequestException
 LOCAL_API_URL = "http://localhost:5000/places"
 PROD_API_URL = "https://api.subaro.pl/places"
 
-AUTH_HEADER = {"Authorization": "Bearer fake_dev_token_12345678890_abcd"}
+# Adding places and cities needs the admin key: APP_ADMIN_KEY of the chosen environment
+AUTH_HEADER = {
+    "Authorization": "Bearer fake_dev_token_12345678890_abcd",
+    "X-Admin-Key": os.getenv("APP_ADMIN_KEY", ""),
+}
 
 # File mapping
 JSON_FILES = {
@@ -67,6 +72,7 @@ def main(mode, env):
 
 
 if __name__ == "__main__":
+    # export APP_ADMIN_KEY=...
     # uv run uploader.py --env local --mode places
     # uv run uploader.py --env prod --mode cities
 
@@ -76,6 +82,8 @@ if __name__ == "__main__":
                         help="Data type to send: places or cities")
 
     args = parser.parse_args()
+    if not AUTH_HEADER["X-Admin-Key"]:
+        parser.error("set APP_ADMIN_KEY in the environment")
 
     try:
         main(args.mode, args.env)

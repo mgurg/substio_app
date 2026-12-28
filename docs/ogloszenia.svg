@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 870" font-family="system-ui, 'Segoe UI', Roboto, 'Noto Sans', Arial, sans-serif" font-size="15" fill="#1f2937">
+  <title>Drogi ogłoszenia i powiadomienia</title>
+  <desc>Dwa sposoby dodania ogłoszenia, jego stany i jedyny e-mail, który wysyła serwis.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4b5563"/></marker>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#00a63e"/></marker>
+    <style>.h{font-size:18px;font-weight:700}.s{fill:#4b5563}.l{font-size:14px;fill:#374151}.box{fill:#fff;stroke:#9ca3af;stroke-width:1.5}.arr{fill:none;stroke:#4b5563;stroke-width:2;marker-end:url(#a)}</style>
+  </defs>
+  <rect width="1200" height="870" fill="#f9fafb"/>
+  <text x="40" y="44" font-size="26" font-weight="700">Drogi ogłoszenia i powiadomienia</text>
+  <text x="40" y="70" class="s">Zielone: jedyny e-mail, który wysyła serwis. Cała reszta odbywa się bez maila.</text>
+
+  <!-- arrows -->
+  <path class="arr" d="M360 132H438"/>
+  <path class="arr" d="M330 200V225H520V248"/>
+  <path class="arr" d="M870 200V225H680V248"/>
+  <path class="arr" d="M120 200V260" style="stroke:#00a63e;marker-end:url(#g)"/>
+  <path class="arr" d="M120 420V558"/>
+  <path class="arr" d="M760 330H838"/>
+  <path class="arr" d="M480 400V590H362"/>
+  <path class="arr" d="M360 640H530V402"/>
+  <path class="arr" d="M720 400V590H838"/>
+  <path class="arr" d="M840 640H670V402"/>
+
+  <!-- entries -->
+  <rect class="box" x="40" y="96" width="320" height="104" rx="10"/>
+  <text x="60" y="126" class="h">Autor dodaje sam</text>
+  <text x="60" y="151" class="s">formularz na stronie, bez logowania</text>
+  <text x="60" y="173" class="s">adres e-mail nie jest potwierdzany</text>
+
+  <rect class="box" x="440" y="96" width="320" height="72" rx="10" stroke-dasharray="5 4"/>
+  <text x="460" y="126" class="h">Slack do administratora</text>
+  <text x="460" y="150" class="s">link do edycji w panelu /raw</text>
+
+  <rect class="box" x="840" y="96" width="320" height="104" rx="10"/>
+  <text x="860" y="126" class="h">Administrator dodaje</text>
+  <text x="860" y="151" class="s">w czyimś imieniu, w panelu /raw/add</text>
+  <text x="860" y="173" font-weight="600">bez maila i bez Slacka</text>
+
+  <!-- the only mail -->
+  <rect x="40" y="262" width="320" height="158" rx="10" fill="#dcfce7" stroke="#00a63e" stroke-width="2.5"/>
+  <g fill="none" stroke="#00a63e" stroke-width="2.2" stroke-linejoin="round"><rect x="60" y="279" width="26" height="18" rx="2"/><path d="M60 281L73 290L86 281"/></g>
+  <text x="96" y="294" class="h">Mail do autora</text>
+  <text x="60" y="321">„Twoje ogłoszenie zostało dodane”</text>
+  <text x="60" y="343">z linkiem do sprawdzenia i wycofania</text>
+  <text x="60" y="371" class="l">limit na dobę: 3 na adres, 20 łącznie</text>
+  <text x="60" y="391" class="l">nie wyszedł? formularz o tym mówi,</text>
+  <text x="60" y="409" class="l">a ogłoszenie i tak jest aktywne</text>
+
+  <!-- active -->
+  <rect x="440" y="250" width="320" height="150" rx="10" fill="#1f2937"/>
+  <text x="460" y="284" fill="#fff" font-size="21" font-weight="700">Aktywne</text>
+  <g fill="#e5e7eb"><text x="460" y="311">widoczne na liście i na mapie</text>
+  <text x="460" y="339">Administrator może je edytować</text>
+  <text x="460" y="359">w panelu /raw, bez maila.</text>
+  <text x="460" y="383" font-size="14">Bez podanej daty: ważne 7 dni</text></g>
+  <text x="425" y="217" text-anchor="middle" class="l">od razu</text>
+  <text x="775" y="217" text-anchor="middle" class="l">od razu</text>
+
+  <!-- contact -->
+  <rect class="box" x="840" y="262" width="320" height="136" rx="10"/>
+  <text x="860" y="292" class="h">Chętny pisze do autora</text>
+  <text x="860" y="319" class="s">otwiera się jego program pocztowy</text>
+  <text x="860" y="341" class="s">z adresem autora ogłoszenia</text>
+  <text x="860" y="371" font-weight="600">to jego mail, serwis nic nie wysyła</text>
+
+  <!-- transitions -->
+  <text x="132" y="484" class="l">autor klika</text><text x="132" y="503" class="l">„Wycofaj ofertę”</text>
+  <text x="470" y="484" text-anchor="end" class="l">administrator</text><text x="470" y="503" text-anchor="end" class="l">odrzuca</text>
+  <text x="540" y="440" class="l">administrator</text><text x="540" y="459" class="l">przywraca</text>
+  <text x="660" y="535" text-anchor="end" class="l">administrator</text><text x="660" y="554" text-anchor="end" class="l">zmienia datę</text>
+  <text x="730" y="484" class="l">mija termin</text>
+
+  <!-- ends -->
+  <rect class="box" x="40" y="560" width="320" height="120" rx="10" stroke="#dc2626"/>
+  <text x="60" y="591" class="h">Wycofane lub odrzucone</text>
+  <text x="60" y="618" class="s">znika z listy i mapy od razu</text>
+  <text x="60" y="640" class="s">autor sam go nie przywróci</text>
+  <text x="60" y="664" font-weight="600">bez maila</text>
+
+  <rect class="box" x="840" y="560" width="320" height="120" rx="10"/>
+  <text x="860" y="591" class="h">Po terminie</text>
+  <text x="860" y="618" class="s">znika z listy 12 godzin po terminie</text>
+  <text x="860" y="640" class="s">status w panelu nadal „aktywne”</text>
+  <text x="860" y="664" font-weight="600">bez maila</text>
+
+  <!-- summary -->
+  <rect x="40" y="720" width="1120" height="118" rx="10" fill="#fff" stroke="#d1d5db"/>
+  <text x="60" y="750" class="h">Kto dostaje powiadomienie</text>
+  <text x="60" y="779"><tspan font-weight="600">Autor:</tspan> jeden mail, tylko gdy sam dodał ogłoszenie.</text>
+  <text x="60" y="802"><tspan font-weight="600">Osoba, w której imieniu dodał administrator:</tspan> nic. Aby wycofać ogłoszenie, musi napisać na info@subaro.pl.</text>
+  <text x="60" y="825"><tspan font-weight="600">Administrator:</tspan> Slack o ogłoszeniu dodanym przez autora i losowo co dziesiąta ukryta kopia maila do autora.</text>
+</svg>

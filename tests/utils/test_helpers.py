@@ -1,5 +1,9 @@
 from uuid import uuid4
 
+from tests.conftest import ADMIN_KEY
+
+ADMIN = {"X-Admin-Key": ADMIN_KEY}
+
 # --- Places Payloads ---
 
 
@@ -78,7 +82,7 @@ def setup_test_city(client, name_prefix="TestCity") -> str:
     from app.common.text_utils import sanitize_name
 
     city_name = f"{name_prefix}-{uuid4().hex[:6]}"
-    res = client.post("/places/city", json=make_city_payload(city_name, teryt=f"SIMC-{uuid4().hex[:6]}"))
+    res = client.post("/places/city", json=make_city_payload(city_name, teryt=f"SIMC-{uuid4().hex[:6]}"), headers=ADMIN)
     assert res.status_code == 200, f"Failed to create city: {res.text}"
 
     # Search by sanitized name since GET /city/{city_name} uses it
