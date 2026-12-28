@@ -1,6 +1,7 @@
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
+import psycopg
 import pytest
 
 from app.core.config import get_settings
@@ -132,25 +133,40 @@ def test_should_manage_offer_only_with_token_from_email(client, mock_email_notif
     assert client.get("/offers", params={"search": payload["description"]}).json()["count"] == 0
 
 
-@pytest.mark.integration
-def test_should_limit_emails_to_one_address_but_keep_offers(client, mock_email_notifier, prod_env):
-    # Given
-    payload = make_offer_create_payload("limit", email=f"{uuid4().hex}@example.com")
-    payload["city_uuid"] = setup_test_city(client, "LimitCity")
+def _sent_so_far() -> int:
+    s = get_settings()
+    with psycopg.connect(host=s.DB_HOST, port=s.DB_PORT, user=s.DB_USERNAME, password=s.DB_PASSWORD, dbname=s.DB_DATABASE) as conn:
+        return conn.execute("select count(*) from offers where mailed_at is not null").fetchone()[0]
 
-    # When
-    responses = [client.post("/offers", json=payload) for _ in range(4)]
+
+def _add_offers(client, emails):
+    city_uuid = setup_test_city(client, "LimitCity")
+    responses = [client.post("/offers", json=make_offer_create_payload("limit", email) | {"city_uuid": city_uuid}) for email in emails]
+    assert {r.status_code for r in responses} == {201}
+    return [r.json()["email_sent"] for r in responses]
+
+
+@pytest.mark.integration
+def test_should_limit_emails_to_one_mailbox_but_keep_offers(client, mock_email_notifier, prod_env):
+    name = uuid4().hex
+
+    sent = _add_offers(client, [f"{name}@example.com", f"{name}+1@example.com", f"{name.upper()}@example.com", f"{name}+2@example.com"])
+
+    assert sent == [True, True, True, False]
+
+
+@pytest.mark.integration
+def test_should_limit_emails_of_the_whole_service_by_sent_ones(client, mock_email_notifier, prod_env, monkeypatch):
+    # Given
+    assert _add_offers(client, [f"{uuid4().hex}@example.com"]) == [True]
+    recipients = _sent_so_far()
+
+    # When: offers without an address and messages that failed are not counted
+    mock_email_notifier.send_user_offer_created_email.return_value = False
+    assert _add_offers(client, [None, None, f"{uuid4().hex}@example.com"]) == [False] * 3
 
     # Then
-    assert [r.status_code for r in responses] == [201] * 4
-    assert [r.json()["email_sent"] for r in responses] == [True, True, True, False]
-
-
-@pytest.mark.integration
-def test_should_limit_emails_of_the_whole_service(client, mock_email_notifier, prod_env, monkeypatch):
-    monkeypatch.setattr("app.services.offer_service.OFFER_EMAILS_PER_DAY", 0)
-    payload = make_offer_create_payload("limit", email=f"{uuid4().hex}@example.com")
-    payload["city_uuid"] = setup_test_city(client, "LimitCity")
-
-    assert client.post("/offers", json=payload).json() == {"email_sent": False}
-    assert mock_email_notifier.mock_calls == []
+    assert _sent_so_far() == recipients
+    monkeypatch.setattr("app.services.offer_service.OFFER_EMAILS_PER_DAY", recipients)
+    mock_email_notifier.send_user_offer_created_email.return_value = True
+    assert _add_offers(client, [f"{uuid4().hex}@example.com"]) == [False]

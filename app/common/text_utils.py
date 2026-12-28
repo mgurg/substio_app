@@ -28,6 +28,15 @@ def is_offer_management_token(token: str, offer_uuid: str, created_at: datetime)
     return expected is not None and hmac.compare_digest(token.encode(), expected.encode())
 
 
+def mailbox(email: str) -> str:
+    """Address without the variants that reach the same mailbox ("+tag", dots in Gmail); only for counting messages."""
+    local, _, domain = email.strip().lower().rpartition("@")
+    local = local.split("+", 1)[0]
+    if domain in {"gmail.com", "googlemail.com"}:
+        local, domain = local.replace(".", ""), "gmail.com"
+    return f"{local}@{domain}"
+
+
 def remove_html_tags(text):
     html_pattern = re.compile("<.*?>")
     clean_text = re.sub(html_pattern, "", text)

@@ -130,7 +130,7 @@ async def list_map_offers(offer_service: offerServiceDependency) -> list[OfferMa
 
 @offer_router.get("/{offer_uuid}")
 async def get_offer_by_id(offer_service: offerServiceDependency, offer_uuid: UUID) -> OfferIndexResponse:
-    return await offer_service.get_offer_by_id(offer_uuid)
+    return await offer_service.get_public_offer(offer_uuid)
 
 
 @offer_router.get("/{offer_uuid}/email")

@@ -8,7 +8,7 @@ Substio is a FastAPI backend for managing legal representation offers. It stores
 
 - Offer creation, review, search, and similar-offer lookup
 - City and facility lookup for location-based filtering
-- Optional OpenAI parsing, email notifications, and Slack notifications
+- Optional email and Slack notifications
 - PostgreSQL persistence with Alembic migrations
 
 ## Stack

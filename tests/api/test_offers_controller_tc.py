@@ -93,9 +93,35 @@ def test_should_reject_and_restore_offer(client_with_overrides, admin):
 
     assert admin.patch(f"/offers/{offer_uuid}", json={"status": "rejected"}).status_code == 204
     assert client_with_overrides.get(f"/offers/{offer_uuid}/email").status_code == 400
+    assert client_with_overrides.get(f"/offers/{offer_uuid}").status_code == 404
+    assert admin.get(f"/offers/raw/{offer_uuid}").status_code == 200
 
     assert admin.patch(f"/offers/{offer_uuid}", json={"status": "active"}).status_code == 204
     assert client_with_overrides.get(f"/offers/{offer_uuid}/email").status_code == 200
+
+
+@pytest.mark.integration
+def test_should_not_keep_previous_location_when_offer_moves(client_with_overrides, admin):
+    # Given
+    name = f"court-{uuid4().hex[:8]}"
+    court = {"name": name, "category": "court", "address": {"city": "Rawicz"}, "coordinates": {"lat": 51.6, "lon": 16.8}}
+    admin.post("/places/", json=court)
+    facility_uuid = client_with_overrides.get(f"/places/facility/{name}").json()[0]["uuid"]
+    city_uuid = setup_test_city(client_with_overrides)
+    offer_uuid = create_test_offer(client_with_overrides, city_uuid=None, facility_uuid=facility_uuid)
+
+    def location():
+        raw = admin.get(f"/offers/raw/{offer_uuid}").json()
+        return (raw["place"] or {}).get("uuid"), (raw["city"] or {}).get("uuid"), raw["place_name"]
+
+    # When & Then
+    assert location() == (facility_uuid, None, name)
+    admin.patch(f"/offers/{offer_uuid}", json={"city_uuid": city_uuid, "place_name": "Notariusz"})
+    assert location() == (None, city_uuid, "Notariusz")
+    admin.patch(f"/offers/{offer_uuid}", json={"city_uuid": setup_test_city(client_with_overrides, "Next")})
+    assert location()[2] == "Notariusz"
+    admin.patch(f"/offers/{offer_uuid}", json={"facility_uuid": facility_uuid})
+    assert location() == (facility_uuid, None, name)
 
 
 @pytest.mark.integration

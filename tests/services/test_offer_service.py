@@ -23,7 +23,8 @@ from app.services.offers.offer_notification_service import OfferNotificationServ
 @pytest_asyncio.fixture
 def offer_repo_mock():
     repo = AsyncMock(spec=OfferRepo)
-    repo.count_user_offers_last_day.return_value = 1
+    repo.recipients_last_day.return_value = []
+    repo.get_by_uuid.return_value = MagicMock(spec=Offer, id=1, email="author@example.com")
     return repo
 
 
@@ -98,7 +99,7 @@ async def test_should_trigger_email_notification_when_offer_created(service, off
         hour_str="10:00",
     )
 
-    new_offer_mock = MagicMock(spec=Offer)
+    new_offer_mock = MagicMock(spec=Offer, id=1, email="test@example.com")
     offer_repo_mock.get_by_uuid.return_value = new_offer_mock
     email_validator_mock.should_send_user_offer_creation_email.return_value = True
 

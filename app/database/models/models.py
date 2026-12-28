@@ -122,6 +122,8 @@ class Offer(BaseModel):
     visible: Mapped[bool | None] = mapped_column(Boolean())
     added_at: Mapped[datetime | None] = mapped_column(DateTime())
     valid_to: Mapped[datetime | None] = mapped_column(DateTime(), index=True)
+    # When the management link was e-mailed to the author; the daily limits count these
+    mailed_at: Mapped[datetime | None] = mapped_column(DateTime(), index=True)
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(), default=func.now(), onupdate=func.now())
     created_at: Mapped[datetime | None] = mapped_column(DateTime(), default=func.now(), index=True)
 

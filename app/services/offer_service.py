@@ -6,7 +6,7 @@ from loguru import logger
 from sqlalchemy import Sequence
 from starlette.status import HTTP_400_BAD_REQUEST
 
-from app.common.text_utils import is_offer_management_token
+from app.common.text_utils import is_offer_management_token, mailbox
 from app.core.exceptions import NotFoundError
 from app.database.models.enums import OfferStatus, SourceType
 from app.database.models.models import Offer
@@ -71,16 +71,23 @@ class OfferService:
         if not await self._within_email_limits(new_offer):
             logger.warning(f"Skipping email sending for offer {offer_uuid}: daily limit reached")
             return False
-        return await self.notification_service.send_user_offer_created_email(new_offer)
+        # Counted before sending, which takes a while: other requests must already see it
+        await self.offer_repo.set_mailed(new_offer.id, True)
+        sent = await self.notification_service.send_user_offer_created_email(new_offer)
+        if not sent:
+            await self.offer_repo.set_mailed(new_offer.id, False)
+        return sent
 
     async def _within_email_limits(self, offer: Offer) -> bool:
-        """The address is not confirmed, so do not let anybody flood somebody else's mailbox. Counts include `offer`."""
-        if await self.offer_repo.count_user_offers_last_day(offer.email) > OFFER_EMAILS_PER_RECIPIENT_PER_DAY:
-            return False
-        return await self.offer_repo.count_user_offers_last_day() <= OFFER_EMAILS_PER_DAY
+        """The address is not confirmed, so do not let anybody flood somebody else's mailbox."""
+        recipients = [mailbox(email) for email in await self.offer_repo.recipients_last_day() if email]
+        return (
+            len(recipients) < OFFER_EMAILS_PER_DAY
+            and recipients.count(mailbox(offer.email or "")) < OFFER_EMAILS_PER_RECIPIENT_PER_DAY
+        )
 
     async def update_offers(self, offer_uuid: UUID, offer_update: OfferUpdate) -> None:
-        db_offer = await self.offer_repo.get_by_uuid(offer_uuid, ["legal_roles", "place"])
+        db_offer = await self.offer_repo.get_by_uuid(offer_uuid, ["legal_roles", "place", "city"])
 
         update_data = offer_update.model_dump(exclude_unset=True)
         # Ensure status is not set to None if it's passed as null in JSON
@@ -98,6 +105,7 @@ class OfferService:
         # Handle complex updates through helper methods
         self._update_datetime_fields(db_offer, relations, offer_update.model_fields_set, reactivated)
         await OfferRoleMapper.update_legal_roles(db_offer, self.legal_role_repo, relations["roles_uuids"])
+        self._clear_previous_location(db_offer, relations)
         await self._update_facility(db_offer, relations["facility_uuid"], relations["place_name"])
         await self._update_city(db_offer, relations["city_uuid"], relations["city_name"])
 
@@ -117,6 +125,16 @@ class OfferService:
         changed = (db_offer.date, db_offer.hour) != before
         if changed or db_offer.valid_to is None or (reactivated and db_offer.date is None):
             db_offer.valid_to = OfferDateHandler.compute_valid_to(db_offer.date, db_offer.hour)
+
+    def _clear_previous_location(self, db_offer: Offer, relations: dict) -> None:
+        """An offer moved from a court to another place (or back) must not keep the previous one."""
+        if relations["city_uuid"] is not None and relations["facility_uuid"] is None:
+            if db_offer.place is not None:  # otherwise the name is of the other place, e.g. a notary's office
+                db_offer.place_name = None
+            db_offer.place = None
+        elif relations["facility_uuid"] is not None and relations["city_uuid"] is None:
+            db_offer.city = None
+            db_offer.city_name = None
 
     async def _update_facility(self, db_offer: Offer, facility_uuid: UUID | None, place_name: str | None) -> None:
         """Update facility/place if provided"""
@@ -175,6 +193,13 @@ class OfferService:
             logger.warning(f"No email found for offer with UUID: {offer_uuid}")
             raise HTTPException(status_code=HTTP_400_BAD_REQUEST, detail="No email found")
         return db_offer.email
+
+    async def get_public_offer(self, offer_uuid: UUID) -> Offer:
+        """An offer for visitors: a withdrawn or rejected one looks like a missing one."""
+        db_offer = await self.get_offer_by_id(offer_uuid)
+        if db_offer.status != OfferStatus.ACTIVE:
+            raise NotFoundError("Offer", str(offer_uuid))
+        return db_offer
 
     async def get_offer_by_id(self, offer_uuid: UUID) -> Offer:
         return await self.offer_repo.get_by_uuid(offer_uuid, ["legal_roles", "place", "city"])
