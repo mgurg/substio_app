@@ -59,8 +59,7 @@ async def test_should_send_management_link_when_offer_created(make_notifier, req
     assert 'href="http://app.example/manage/uuid-123/abc"' in email["html"]
     assert "bcc" not in email
     for body in (email["text"], email["html"]):
-        assert "http://app.example/substytucje-procesowe/add" in body
-        assert "admin@example.com" in body
+        assert "jest już na example.com" in body
         assert "{" not in body
 
 

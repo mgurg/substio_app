@@ -12,40 +12,29 @@ RESEND_URL = "https://api.resend.com/emails"
 TIMEOUT_SECONDS = 10.0
 
 SUBJECT = "Twoje ogłoszenie zostało dodane"
-TEXT = """Substytucja dodana! ✅
+TEXT = """Dzień dobry,
 
-Dzień dobry,
+Twoje ogłoszenie o zastępstwie jest już na {website}.
 
-Twoje ogłoszenie o zastępstwie procesowym zostało dodane na {website} 🎉
-
-👉 Zarządzaj ogłoszeniem:
+Tutaj sprawdzisz jego status, a gdy znajdziesz zastępcę, możesz je wycofać:
 {url}
 
-Pod tym linkiem sprawdzisz status ogłoszenia i możesz je wycofać. Zachowaj tę wiadomość i nie przekazuj linku innym.
+Nie przekazuj tego linku dalej: kto go ma, może wycofać ogłoszenie.
 
-Ogłoszenie widzą prawnicy i aplikanci z całej Polski, co zwiększa szanse na szybkie znalezienie zastępstwa.
+W razie pytań po prostu odpisz na tę wiadomość.
 
-Wszystkie ogłoszenia, z filtrowaniem po mieście i odległości: {offers_url}
-Kolejne ogłoszenie dodasz z pomocą generatora postów: {add_url}
-
-Zapraszam do korzystania!
 Michał
-
-Potrzebujesz pomocy? Napisz na adres {support}.
+{website}
 """
 HTML = """<!doctype html>
 <html lang="pl"><body style="font-family:Arial,sans-serif;font-size:16px;line-height:1.5;color:#1f2937">
-<h1 style="font-size:22px">Substytucja dodana! ✅</h1>
 <p>Dzień dobry,</p>
-<p>Twoje ogłoszenie o zastępstwie procesowym zostało dodane na {website} 🎉</p>
-<p><a href="{url}" style="display:inline-block;padding:12px 20px;border-radius:6px;background:#008236;color:#ffffff;\
-text-decoration:none;font-weight:bold">Zarządzaj ogłoszeniem</a></p>
-<p>Pod tym linkiem sprawdzisz status ogłoszenia i możesz je wycofać. Zachowaj tę wiadomość i nie przekazuj linku innym.</p>
-<p>Ogłoszenie widzą prawnicy i aplikanci z całej Polski, co zwiększa szanse na szybkie znalezienie zastępstwa.</p>
-<p>Na stronie znajdziesz <a href="{offers_url}">wszystkie ogłoszenia</a> z filtrowaniem po mieście i odległości.
-Kolejne dodasz z pomocą <a href="{add_url}">generatora postów</a>.</p>
-<p>Zapraszam do korzystania!<br>Michał</p>
-<p style="font-size:14px;color:#6b7280">Potrzebujesz pomocy? Napisz na adres {support}.</p>
+<p>Twoje ogłoszenie o zastępstwie jest już na {website}.</p>
+<p>Tutaj sprawdzisz jego status, a gdy znajdziesz zastępcę, możesz je wycofać:</p>
+<p><a href="{url}">Zarządzaj ogłoszeniem</a></p>
+<p>Nie przekazuj tego linku dalej: kto go ma, może wycofać ogłoszenie.</p>
+<p>W razie pytań po prostu odpisz na tę wiadomość.</p>
+<p>Michał<br>{website}</p>
 </body></html>
 """
 
@@ -67,12 +56,8 @@ class ResendNotifier(EmailNotifierBase):
             **kwargs
     ) -> bool:
         """Send notification email for a newly created user offer"""
-        app_url = self.settings.APP_URL
         parts = {
-            "url": f"{app_url}/manage/{offer_uuid}/{token}",
-            "offers_url": f"{app_url}/substytucje-procesowe",
-            "add_url": f"{app_url}/substytucje-procesowe/add",
-            "support": self.settings.APP_ADMIN_MAIL,
+            "url": f"{self.settings.APP_URL}/manage/{offer_uuid}/{token}",
             "website": self.settings.APP_DOMAIN,
         }
         email: dict[str, str | list[str]] = {
