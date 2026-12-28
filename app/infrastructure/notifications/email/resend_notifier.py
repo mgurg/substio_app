@@ -1,5 +1,4 @@
 from html import escape
-from random import randint
 
 import httpx
 from loguru import logger
@@ -34,7 +33,6 @@ HTML = """<!doctype html>
 class ResendNotifier(EmailNotifierBase):
     """Resend (https://resend.com) implementation of email notification service"""
     settings = settings
-    randint = staticmethod(randint)
 
     def __init__(self, transport: httpx.AsyncBaseTransport | None = None):
         self.transport = transport
@@ -73,8 +71,6 @@ class ResendNotifier(EmailNotifierBase):
             "text": TEXT.format(**parts),
             "html": HTML.format(**{name: escape(value) for name, value in parts.items()}),
         }
-        if self.randint(1, 10) == 1:  # Add BCC with 10% probability
-            email["bcc"] = [self.settings.APP_ADMIN_MAIL]
 
         try:
             async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS, transport=self.transport) as client:

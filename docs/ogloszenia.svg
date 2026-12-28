@@ -89,5 +89,5 @@
   <text x="60" y="750" class="h">Kto dostaje powiadomienie</text>
   <text x="60" y="779"><tspan font-weight="600">Autor:</tspan> jeden mail, tylko gdy sam dodał ogłoszenie.</text>
   <text x="60" y="802"><tspan font-weight="600">Osoba, w której imieniu dodał administrator:</tspan> nic. Aby wycofać ogłoszenie, musi napisać na info@subaro.pl.</text>
-  <text x="60" y="825"><tspan font-weight="600">Administrator:</tspan> Slack o ogłoszeniu dodanym przez autora i losowo co dziesiąta ukryta kopia maila do autora.</text>
+  <text x="60" y="825"><tspan font-weight="600">Administrator:</tspan> Slack o ogłoszeniu dodanym przez autora. Kopii maili nie dostaje.</text>
 </svg>

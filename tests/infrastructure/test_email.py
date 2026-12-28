@@ -24,14 +24,13 @@ def make_notifier(monkeypatch, requests):
     """Build a notifier whose requests are kept in `requests` and answered with `status`."""
     monkeypatch.setattr(ResendNotifier, "settings", DummySettings)
 
-    def make(status=200, draw=2):
+    def make(status=200):
         def handle(request):
             requests.append(request)
             if status is None:
                 raise httpx.ConnectError("no route for user@example.com")
             return httpx.Response(status, json={"message": "about user@example.com"})
 
-        monkeypatch.setattr(ResendNotifier, "randint", staticmethod(lambda *args: draw))
         return ResendNotifier(transport=httpx.MockTransport(handle))
 
     return make
@@ -59,20 +58,6 @@ async def test_should_send_management_link_when_offer_created(make_notifier, req
     assert "http://app.example/manage/uuid-123/abc" in email["text"]
     assert 'href="http://app.example/manage/uuid-123/abc"' in email["html"]
     assert "bcc" not in email
-
-
-@pytest.mark.asyncio
-async def test_should_add_admin_bcc_when_drawn(make_notifier, requests):
-    # Given
-    notifier = make_notifier(draw=1)
-
-    # When
-    await notifier.send_user_offer_created_email(
-        "user@example.com", "User", offer_uuid="uuid-123", offer_text="text", token="t"
-    )
-
-    # Then
-    assert json.loads(requests[0].content)["bcc"] == ["admin@example.com"]
 
 
 @pytest.mark.asyncio
