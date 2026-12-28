@@ -1,4 +1,3 @@
-from datetime import UTC, datetime
 from uuid import uuid4
 
 # --- Places Payloads ---
@@ -62,17 +61,6 @@ def make_place_payload(
 
 
 # --- Offers Payloads ---
-
-def make_offer_payload(uid: str, author: str = "john", author_uid: str = "u1") -> dict:
-    return {
-        "raw_data": "Some raw offer text about case in court with mail@mail.com",
-        "author": author,
-        "author_uid": author_uid,
-        "offer_uid": uid,
-        "timestamp": datetime.now(UTC).isoformat(),
-        "source": "bot",
-    }
-
 
 def make_offer_create_payload(description: str, email: str, author: str = "john") -> dict:
     return {

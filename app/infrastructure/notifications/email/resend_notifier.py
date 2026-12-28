@@ -53,25 +53,9 @@ class ResendNotifier(EmailNotifierBase):
             recipient_email=recipient_email,
             subject="Twoje ogłoszenie zostało dodane",
             message="Twoje ogłoszenie o zastępstwie zostało dodane. "
-                    "Pod poniższym linkiem możesz nim zarządzać; nie udostępniaj go innym.",
+                    "Pod poniższym linkiem sprawdzisz jego status i możesz je wycofać; nie udostępniaj go innym.",
             button="Zarządzaj ogłoszeniem",
-            url=f"{self.settings.APP_URL}/substytucje-procesowe/manage-{offer_uuid}?token={token}",
-        )
-
-    async def send_offer_imported_email(
-            self,
-            recipient_email: str,
-            recipient_name: str,
-            offer_uuid: str,
-            **kwargs
-    ) -> bool:
-        """Send offer imported notification email"""
-        return await self._send(
-            recipient_email=recipient_email,
-            subject="Substytucja - Twoje ogłoszenie zostało zaimportowane",
-            message="Twoje ogłoszenie o zastępstwie zostało zaimportowane do naszego serwisu.",
-            button="Zobacz ogłoszenie",
-            url=f"{self.settings.APP_URL}/substytucje-procesowe/review-{offer_uuid}",
+            url=f"{self.settings.APP_URL}/manage/{offer_uuid}/{token}",
         )
 
     async def _send(self, recipient_email: str, subject: str, message: str, button: str, url: str) -> bool:

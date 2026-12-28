@@ -3,8 +3,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.infrastructure.ai.parsers.base import AIParser
-from app.infrastructure.ai.parsers.factory import get_ai_parser
 from app.infrastructure.notifications.email.email_notifier_base import EmailNotifierBase
 from app.infrastructure.notifications.email.factory import get_email_notifier
 from app.infrastructure.notifications.slack.factory import get_slack_notifier
@@ -61,7 +59,6 @@ def get_offer_service(
         place_repo: PlaceRepo = Depends(get_place_repo),
         city_repo: CityRepo = Depends(get_city_repo),
         legal_role_repo: LegalRoleRepo = Depends(get_legal_role_repo),
-        ai_parser: AIParser = Depends(get_ai_parser),
         email_validator: EmailValidationService = Depends(get_email_validator),
         notification_service: OfferNotificationService = Depends(get_offer_notification_service),
 ) -> OfferService:
@@ -70,7 +67,6 @@ def get_offer_service(
         place_repo=place_repo,
         city_repo=city_repo,
         legal_role_repo=legal_role_repo,
-        ai_parser=ai_parser,
         email_validator=email_validator,
         notification_service=notification_service,
     )

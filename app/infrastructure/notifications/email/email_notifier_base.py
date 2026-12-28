@@ -29,25 +29,3 @@ class EmailNotifierBase(ABC):
             bool: True if email was sent successfully, False otherwise
         """
         pass
-
-    @abstractmethod
-    async def send_offer_imported_email(
-            self,
-            recipient_email: str,
-            recipient_name: str,
-            offer_uuid: str,
-            **kwargs
-    ) -> bool:
-        """
-        Send an email notification when an offer is imported.
-
-        Args:
-            recipient_email: Email address of the recipient
-            recipient_name: Name of the recipient
-            offer_uuid: UUID of the offer
-            **kwargs: Additional details, provider-specific
-
-        Returns:
-            bool: True if email was sent successfully, False otherwise
-        """
-        pass

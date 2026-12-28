@@ -24,9 +24,9 @@ class OfferDateHandler:
 
     @staticmethod
     def compute_valid_to(date_obj: date | None, hour_obj: time | None) -> datetime:
-        """Compute valid_to timestamp based on date and hour"""
-        if date_obj and hour_obj:
-            combined = datetime.combine(date_obj, hour_obj)
+        """Valid until the given hour, until the end of the day without an hour, for 7 days without a date"""
+        if date_obj:
+            combined = datetime.combine(date_obj, hour_obj or time(23, 59))
             warsaw_tz = ZoneInfo("Europe/Warsaw")
             return combined.replace(tzinfo=warsaw_tz).astimezone(ZoneInfo("UTC"))
 

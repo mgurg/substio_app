@@ -1,18 +1,15 @@
-import json
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
 from pydantic import EmailStr
 
-from app.infrastructure.ai.parsers.factory import get_ai_parser
 from app.infrastructure.notifications.slack.factory import get_slack_notifier
 from app.infrastructure.notifications.slack.slack_notifier_base import SlackNotifierBase
-from app.schemas.domain.ai import ParseResponse, SubstitutionOffer
 from tests.utils.test_helpers import (
     create_test_offer,
     make_city_payload,
     make_offer_create_payload,
-    make_offer_payload,
     setup_test_city,
 )
 
@@ -31,196 +28,87 @@ class DummySlackNotifier(SlackNotifierBase):
         return None
 
 
-class DummyParser:
-    async def parse_offer(self, raw_data: str) -> ParseResponse:
-        return ParseResponse(
-            success=True,
-            data=SubstitutionOffer(
-                location="policja",
-                location_full_name="Police Station",
-                description="Parsed offer",
-                legal_roles=["adwokat"],
-                email="parsed@example.com",
-            ),
-        )
-
-
 @pytest.fixture()
 def client_with_overrides(client):
     client.app.dependency_overrides[get_slack_notifier] = lambda: DummySlackNotifier()
-    client.app.dependency_overrides[get_ai_parser] = lambda: DummyParser()
     try:
         yield client
     finally:
         client.app.dependency_overrides.pop(get_slack_notifier, None)
-        client.app.dependency_overrides.pop(get_ai_parser, None)
 
 
 # ============================================================================
-# RAW OFFERS TESTS
+# ADMIN ROUTES
 # ============================================================================
 
 
 @pytest.mark.integration
-def test_should_create_and_list_raw_offers(client):
-    """Test creating and listing raw offers"""
-    # Given
-    payload1 = make_offer_payload("o-1")
-    payload2 = make_offer_payload("o-2", author="alice", author_uid="u2")
+def test_should_close_admin_routes_to_visitors(client_with_overrides):
+    """A 31-character token opens the public API only"""
+    offer_uuid = create_test_offer(client_with_overrides)
 
-    # When
-    r1 = client.post("/offers/raw", json=payload1)
-    r2 = client.post("/offers/raw", json=payload2)
-    res = client.get("/offers/raw", params={"limit": 10, "offset": 0, "order": "asc", "field": "created_at"})
+    responses = [
+        client_with_overrides.get("/offers/raw"),
+        client_with_overrides.get(f"/offers/raw/{offer_uuid}"),
+        client_with_overrides.get(f"/offers/{offer_uuid}/similar"),
+        client_with_overrides.patch(f"/offers/{offer_uuid}", json={"status": "rejected"}),
+        client_with_overrides.get("/offers/raw", headers={"X-Admin-Key": "wrong"}),
+    ]
 
-    # Then
-    assert r1.status_code == 201
-    assert r2.status_code == 201
-    assert res.status_code == 200
-
-    body = res.json()
-    assert body["limit"] == 10
-    assert body["offset"] == 0
-    assert body["count"] >= 2
-    assert len(body["data"]) >= 2
-
-    item = body["data"][0]
-    assert {"uuid", "author", "author_uid", "offer_uid", "raw_data", "source", "added_at", "email"}.issubset(item.keys())
-    offer_uids = {item["offer_uid"] for item in body["data"]}
-    assert {"o-1", "o-2"}.issubset(offer_uids)
+    assert [r.status_code for r in responses] == [403] * 5
+    assert client_with_overrides.get(f"/offers/{offer_uuid}").json()["status"] == "active"
 
 
 @pytest.mark.integration
-def test_should_return_409_on_duplicate_raw_offer(client):
-    """Test that duplicate raw offers return 409 conflict"""
-    # Given
-    payload = make_offer_payload("o-dup")
-    client.post("/offers/raw", json=payload)
+@pytest.mark.parametrize("fields", [{"source": "bot"}, {"status": "new"}])
+def test_should_not_let_visitors_set_source_or_status(client_with_overrides, admin, fields):
+    payload = make_offer_create_payload(f"bot-{uuid4().hex[:8]}", email="somebody@example.com")
+    payload |= {"city_uuid": setup_test_city(client_with_overrides), **fields}
 
-    # When
-    r2 = client.post("/offers/raw", json=payload)
-
-    # Then
-    assert r2.status_code == 409
-    assert "already exists" in r2.json()["detail"]
+    assert client_with_overrides.post("/offers", json=payload).status_code == 403
+    assert admin.post("/offers", json=payload).status_code == 201
 
 
 @pytest.mark.integration
-def test_should_return_404_on_nonexistent_raw_offer(client):
-    """Test fetching a raw offer that doesn't exist"""
-    # Given
-    fake_uuid = uuid4()
+def test_should_keep_roles_invoice_and_place_available_for_editing(client_with_overrides, admin):
+    """The admin form sends every field back, so it has to receive them first"""
+    role = client_with_overrides.get("/offers/legal_roles").json()[0]
+    city_uuid = setup_test_city(client_with_overrides)
+    offer_uuid = create_test_offer(client_with_overrides, city_uuid=city_uuid, roles=[role["uuid"]], invoice=True)
 
-    # When
-    response = client.get(f"/offers/raw/{fake_uuid}")
+    raw = admin.get(f"/offers/raw/{offer_uuid}").json()
 
-    # Then
-    assert response.status_code == 404
-
-
-@pytest.mark.integration
-def test_should_accept_raw_offer_and_change_status(client):
-    """Test accepting a raw offer changes its status to active"""
-    # Given
-    client.post("/offers/raw", json=make_offer_payload("o-acc"))
-
-    raw = client.get("/offers/raw")
-    uuids = [item["uuid"] for item in raw.json()["data"] if item["offer_uid"] == "o-acc"]
-    assert uuids, "Newly created offer should be retrievable"
-    offer_uuid = uuids[0]
-
-    # When
-    patch = client.patch(f"/offers/raw/{offer_uuid}/accept")
-    got = client.get(f"/offers/raw/{offer_uuid}")
-
-    # Then
-    assert patch.status_code == 204
-    assert got.status_code == 200
-    assert got.json()["status"].lower() == "active"
+    assert raw["legal_roles"] == [role]
+    assert raw["invoice"] is True
+    assert raw["city"]["uuid"] == city_uuid
+    assert raw["place"] is None
+    listed = admin.get("/offers/raw", params={"limit": 100}).json()["data"]
+    assert offer_uuid in {item["uuid"] for item in listed}
 
 
 @pytest.mark.integration
-def test_should_reject_raw_offer_and_change_status(client):
-    """Test rejecting a raw offer changes its status to rejected"""
-    # Given
-    client.post("/offers/raw", json=make_offer_payload("o-rej"))
+def test_should_reject_and_restore_offer(client_with_overrides, admin):
+    offer_uuid = create_test_offer(client_with_overrides)
 
-    raw = client.get("/offers/raw")
-    uuids = [item["uuid"] for item in raw.json()["data"] if item["offer_uid"] == "o-rej"]
-    assert uuids, "Newly created offer should be retrievable"
-    offer_uuid = uuids[0]
+    assert admin.patch(f"/offers/{offer_uuid}", json={"status": "rejected"}).status_code == 204
+    assert client_with_overrides.get(f"/offers/{offer_uuid}/email").status_code == 400
 
-    # When
-    patch = client.patch(f"/offers/raw/{offer_uuid}/reject")
-    got = client.get(f"/offers/raw/{offer_uuid}")
-
-    # Then
-    assert patch.status_code == 204
-    assert got.status_code == 200
-    assert got.json()["status"].lower() == "rejected"
+    assert admin.patch(f"/offers/{offer_uuid}", json={"status": "active"}).status_code == 204
+    assert client_with_overrides.get(f"/offers/{offer_uuid}/email").status_code == 200
 
 
 @pytest.mark.integration
-def test_should_be_idempotent_when_accepting_already_accepted_offer(client):
-    """Test that accepting an already accepted offer is idempotent"""
-    # Given
-    client.post("/offers/raw", json=make_offer_payload("o-double-accept"))
+def test_should_move_validity_only_with_the_date(client_with_overrides, admin):
+    offer_uuid = create_test_offer(client_with_overrides, date="2030-03-01")
 
-    raw = client.get("/offers/raw")
-    offer_uuid = next(item["uuid"] for item in raw.json()["data"] if item["offer_uid"] == "o-double-accept")
+    def valid_to():
+        return datetime.fromisoformat(client_with_overrides.get(f"/offers/{offer_uuid}").json()["valid_to"])
 
-    response1 = client.patch(f"/offers/raw/{offer_uuid}/accept")
-    assert response1.status_code == 204
-
-    # When
-    response2 = client.patch(f"/offers/raw/{offer_uuid}/accept")
-
-    # Then
-    assert response2.status_code in [204, 409]
-
-
-@pytest.mark.integration
-def test_should_not_allow_accepting_rejected_offer(client):
-    """Test that accepting a rejected offer fails appropriately"""
-    # Given
-    client.post("/offers/raw", json=make_offer_payload("o-reject-then-accept"))
-
-    raw = client.get("/offers/raw")
-    offer_uuid = next(item["uuid"] for item in raw.json()["data"] if item["offer_uid"] == "o-reject-then-accept")
-
-    client.patch(f"/offers/raw/{offer_uuid}/reject")
-
-    # When
-    response = client.patch(f"/offers/raw/{offer_uuid}/accept")
-
-    # Then
-    assert response.status_code in [400, 409]
-
-
-@pytest.mark.integration
-def test_should_return_404_when_accepting_nonexistent_raw_offer(client):
-    """Test accepting a raw offer that doesn't exist"""
-    # Given
-    fake_uuid = uuid4()
-
-    # When
-    response = client.patch(f"/offers/raw/{fake_uuid}/accept")
-
-    # Then
-    assert response.status_code == 404
-
-
-@pytest.mark.integration
-def test_should_return_404_when_rejecting_nonexistent_raw_offer(client):
-    """Test rejecting a raw offer that doesn't exist"""
-    # Given
-    fake_uuid = uuid4()
-
-    # When
-    response = client.patch(f"/offers/raw/{fake_uuid}/reject")
-
-    # Then
-    assert response.status_code == 404
+    assert valid_to() == datetime(2030, 3, 1, 22, 59, tzinfo=UTC)
+    admin.patch(f"/offers/{offer_uuid}", json={"description": "changed", "date": "2030-03-01", "hour": None})
+    assert valid_to() == datetime(2030, 3, 1, 22, 59, tzinfo=UTC)
+    admin.patch(f"/offers/{offer_uuid}", json={"hour": "10:00"})
+    assert valid_to() == datetime(2030, 3, 1, 9, tzinfo=UTC)
 
 
 # ============================================================================
@@ -321,12 +209,12 @@ def test_should_fail_to_create_offer_without_both_city_and_facility(client_with_
 
 
 @pytest.mark.integration
-def test_should_fail_to_update_offer_with_null_location(client_with_overrides):
+def test_should_fail_to_update_offer_with_null_location(client_with_overrides, admin):
     """Test that updating an offer to have both city_uuid and facility_uuid as null fails"""
     offer_uuid = create_test_offer(client_with_overrides, description="update-loc")
 
     # Attempt to set both to null
-    response = client_with_overrides.patch(f"/offers/{offer_uuid}", json={
+    response = admin.patch(f"/offers/{offer_uuid}", json={
         "city_uuid": None,
         "facility_uuid": None
     })
@@ -343,10 +231,10 @@ def test_should_return_404_on_nonexistent_offer(client_with_overrides):
 
 
 @pytest.mark.integration
-def test_should_return_404_when_updating_nonexistent_offer(client_with_overrides):
+def test_should_return_404_when_updating_nonexistent_offer(client_with_overrides, admin):
     """Test updating an offer that doesn't exist"""
     fake_uuid = uuid4()
-    response = client_with_overrides.patch(f"/offers/{fake_uuid}", json={"description": "updated"})
+    response = admin.patch(f"/offers/{fake_uuid}", json={"description": "updated"})
     assert response.status_code == 404
 
 
@@ -386,7 +274,7 @@ def test_should_create_offer_and_verify_all_fields(client_with_overrides):
 
 
 @pytest.mark.integration
-def test_should_perform_full_crud_and_verify_similar_offers(client_with_overrides):
+def test_should_perform_full_crud_and_verify_similar_offers(client_with_overrides, admin):
     """Test full CRUD operations on offers"""
     description = f"offer-{uuid4().hex[:8]}"
     email = "offer@example.com"
@@ -410,7 +298,7 @@ def test_should_perform_full_crud_and_verify_similar_offers(client_with_override
     got_body = got.json()
     assert got_body["uuid"] == offer_uuid
 
-    updated = client_with_overrides.patch(f"/offers/{offer_uuid}", json={"description": "updated desc", "author": "jane"})
+    updated = admin.patch(f"/offers/{offer_uuid}", json={"description": "updated desc", "author": "jane"})
     assert updated.status_code == 204
 
     got_after = client_with_overrides.get(f"/offers/{offer_uuid}")
@@ -426,7 +314,7 @@ def test_should_perform_full_crud_and_verify_similar_offers(client_with_override
     second = client_with_overrides.post("/offers", json=second_payload)
     assert second.status_code == 201
 
-    similar = client_with_overrides.get(f"/offers/{offer_uuid}/similar")
+    similar = admin.get(f"/offers/{offer_uuid}/similar")
     assert similar.status_code == 200
     similar_body = similar.json()
     assert isinstance(similar_body, list)
@@ -434,7 +322,7 @@ def test_should_perform_full_crud_and_verify_similar_offers(client_with_override
 
 
 @pytest.mark.integration
-def test_should_create_offer_for_court_with_facility_and_place_name(client_with_overrides):
+def test_should_create_offer_for_court_with_facility_and_place_name(client_with_overrides, admin):
     """Verify offer creation with facility_uuid and place_name (mimics court request)"""
     from app.database.models.enums import PlaceCategory
     facility_name = f"court-{uuid4().hex[:8]}"
@@ -463,7 +351,7 @@ def test_should_create_offer_for_court_with_facility_and_place_name(client_with_
         "facility_uuid": facility_uuid,
     }
 
-    response = client_with_overrides.post("/offers", json=payload)
+    response = admin.post("/offers", json=payload)
     assert response.status_code == 201
 
     listed = client_with_overrides.get("/offers", params={"search": description})
@@ -505,7 +393,7 @@ def test_should_create_offer_for_other_place_with_city_and_custom_names(client_w
 
 
 @pytest.mark.integration
-def test_should_create_and_update_offer_with_custom_names(client_with_overrides):
+def test_should_create_and_update_offer_with_custom_names(client_with_overrides, admin):
     """Verify place_name and city_name are correctly stored and retrieved including overrides"""
     city_uuid = setup_test_city(client_with_overrides, "NameCity")
 
@@ -537,7 +425,7 @@ def test_should_create_and_update_offer_with_custom_names(client_with_overrides)
         "place_name": "Updated Place",
         "city_name": "Updated City",
     }
-    updated = client_with_overrides.patch(f"/offers/{offer_uuid}", json=update_payload)
+    updated = admin.patch(f"/offers/{offer_uuid}", json=update_payload)
     assert updated.status_code == 204
 
     got_after = client_with_overrides.get(f"/offers/{offer_uuid}")
@@ -732,41 +620,6 @@ def test_should_list_map_offers(client_with_overrides):
 
 
 # ============================================================================
-# IMPORT & PARSING
-# ============================================================================
-
-
-@pytest.mark.integration
-def test_should_import_and_parse_raw_offer(client_with_overrides):
-    """Test importing and parsing raw offers"""
-    created = client_with_overrides.post("/offers/raw", json=make_offer_payload(f"o-parse-{uuid4().hex[:6]}"))
-    assert created.status_code == 201
-
-    raw_list = client_with_overrides.get("/offers/raw", params={"limit": 50, "offset": 0})
-    assert raw_list.status_code == 200
-    raw_items = raw_list.json()["data"]
-    offer_uuids = [item["uuid"] for item in raw_items if item["offer_uid"].startswith("o-parse-")]
-    assert offer_uuids, "Raw offer should be present for parsing"
-    offer_uuid = offer_uuids[0]
-
-    raw_offer = client_with_overrides.get(f"/offers/raw/{offer_uuid}")
-    assert raw_offer.status_code == 200
-
-    parsed = client_with_overrides.get(f"/offers/raw/{offer_uuid}/parse")
-    assert parsed.status_code == 200
-    parsed_body = parsed.json()
-    assert parsed_body["success"] is True
-
-
-@pytest.mark.integration
-def test_should_return_404_when_parsing_nonexistent_raw_offer(client_with_overrides):
-    """Test parsing a raw offer that doesn't exist"""
-    fake_uuid = uuid4()
-    response = client_with_overrides.get(f"/offers/raw/{fake_uuid}/parse")
-    assert response.status_code == 404
-
-
-# ============================================================================
 # EMAIL & SIMILAR OFFERS
 # ============================================================================
 
@@ -780,15 +633,15 @@ def test_should_return_404_when_getting_email_for_nonexistent_offer(client_with_
 
 
 @pytest.mark.integration
-def test_should_return_404_when_getting_similar_offers_for_nonexistent_offer(client_with_overrides):
+def test_should_return_404_when_getting_similar_offers_for_nonexistent_offer(admin):
     """Test getting similar offers for nonexistent offer"""
     fake_uuid = uuid4()
-    response = client_with_overrides.get(f"/offers/{fake_uuid}/similar")
+    response = admin.get(f"/offers/{fake_uuid}/similar")
     assert response.status_code == 404
 
 
 @pytest.mark.integration
-def test_should_find_similar_offers_with_same_email(client_with_overrides):
+def test_should_find_similar_offers_with_same_email(client_with_overrides, admin):
     """Test that offers with the same email are considered similar"""
     city_uuid = setup_test_city(client_with_overrides, "SimilarCity")
     shared_email = f"shared-{uuid4().hex[:6]}@example.com"
@@ -804,7 +657,7 @@ def test_should_find_similar_offers_with_same_email(client_with_overrides):
     listed = client_with_overrides.get("/offers", params={"search": payload1["description"]})
     offer_uuid = listed.json()["data"][0]["uuid"]
 
-    similar = client_with_overrides.get(f"/offers/{offer_uuid}/similar")
+    similar = admin.get(f"/offers/{offer_uuid}/similar")
     assert similar.status_code == 200
     similar_offers = similar.json()
 
@@ -818,34 +671,26 @@ def test_should_find_similar_offers_with_same_email(client_with_overrides):
 
 
 @pytest.mark.integration
-def test_should_list_raw_offers_with_status_filter(client):
+def test_should_list_raw_offers_with_status_filter(client_with_overrides, admin):
     """Test filtering raw offers by status"""
-    offer_uid = f"o-status-{uuid4().hex[:6]}"
-    client.post("/offers/raw", json=make_offer_payload(offer_uid))
+    offer_uuid = create_test_offer(client_with_overrides)
 
-    raw = client.get("/offers/raw")
-    offer_uuid = next(item["uuid"] for item in raw.json()["data"] if item["offer_uid"] == offer_uid)
+    def listed(status):
+        response = admin.get("/offers/raw", params={"status": status, "limit": 100})
+        assert response.status_code == 200
+        return {item["uuid"] for item in response.json()["data"]}
 
-    # Accept the offer
-    client.patch(f"/offers/raw/{offer_uuid}/accept")
-
-    # Filter by active status
-    response = client.get("/offers/raw", params={"status": "active"})
-    assert response.status_code == 200
-    data = response.json()["data"]
-
-    # Verify the accepted offer appears in active filter
-    active_uuids = [item["uuid"] for item in data]
-    assert offer_uuid in active_uuids
+    assert offer_uuid in listed("active")
+    assert offer_uuid not in listed("new")
 
 
 @pytest.mark.integration
-def test_should_sort_raw_offers_by_name(client):
+def test_should_sort_raw_offers_by_name(admin):
     """Test sorting raw offers by name"""
-    response_asc = client.get("/offers/raw", params={"field": "name", "order": "asc", "limit": 5})
+    response_asc = admin.get("/offers/raw", params={"field": "name", "order": "asc", "limit": 5})
     assert response_asc.status_code == 200
 
-    response_desc = client.get("/offers/raw", params={"field": "name", "order": "desc", "limit": 5})
+    response_desc = admin.get("/offers/raw", params={"field": "name", "order": "desc", "limit": 5})
     assert response_desc.status_code == 200
 
 
@@ -857,24 +702,22 @@ def test_should_sort_raw_offers_by_name(client):
         (51, 422),  # Exceeding max length
     ],
 )
-def test_should_validate_raw_offer_list_search_length(client, search_len, expected_status):
+def test_should_validate_raw_offer_list_search_length(admin, search_len, expected_status):
     """Test search length validation for /offers/raw"""
-    response = client.get("/offers/raw", params={"search": "x" * search_len})
+    response = admin.get("/offers/raw", params={"search": "x" * search_len})
     assert response.status_code == expected_status
 
 
 @pytest.mark.integration
-def test_should_search_raw_offers(client):
-    """Test searching raw offers"""
-    unique_text = f"searchable-{uuid4().hex[:8]}"
-    client.post("/offers/raw", json=make_offer_payload(f"o-{unique_text}"))
+def test_should_search_raw_offers(client_with_overrides, admin):
+    """Test searching raw offers by author"""
+    author = f"searchable-{uuid4().hex[:8]}"
+    offer_uuid = create_test_offer(client_with_overrides, author=author)
 
-    response = client.get("/offers/raw", params={"search": unique_text})
+    response = admin.get("/offers/raw", params={"search": author})
+
     assert response.status_code == 200
-    body = response.json()
-
-    # Should find the offer with matching text
-    assert any(unique_text in item["offer_uid"] for item in body["data"])
+    assert [item["uuid"] for item in response.json()["data"]] == [offer_uuid]
 
 
 # ============================================================================
@@ -948,39 +791,6 @@ def test_should_find_nearby_offers_with_location_filtering(client_with_overrides
 
 
 @pytest.mark.integration
-def test_should_complete_raw_offer_workflow_successfully(client_with_overrides):
-    """Test complete workflow: create -> list -> get -> parse -> accept"""
-    offer_uid = f"o-workflow-{uuid4().hex[:6]}"
-
-    # Create
-    create_resp = client_with_overrides.post("/offers/raw", json=make_offer_payload(offer_uid))
-    assert create_resp.status_code == 201
-
-    # List and find
-    list_resp = client_with_overrides.get("/offers/raw")
-    assert list_resp.status_code == 200
-    offer_uuid = next(item["uuid"] for item in list_resp.json()["data"] if item["offer_uid"] == offer_uid)
-
-    # Get individual
-    get_resp = client_with_overrides.get(f"/offers/raw/{offer_uuid}")
-    assert get_resp.status_code == 200
-    assert get_resp.json()["offer_uid"] == offer_uid
-
-    # Parse
-    parse_resp = client_with_overrides.get(f"/offers/raw/{offer_uuid}/parse")
-    assert parse_resp.status_code == 200
-    assert parse_resp.json()["success"] is True
-
-    # Accept
-    accept_resp = client_with_overrides.patch(f"/offers/raw/{offer_uuid}/accept")
-    assert accept_resp.status_code == 204
-
-    # Verify status changed
-    final_resp = client_with_overrides.get(f"/offers/raw/{offer_uuid}")
-    assert final_resp.json()["status"].lower() == "active"
-
-
-@pytest.mark.integration
 def test_should_handle_multiple_offers_with_same_author(client_with_overrides):
     """Test creating multiple offers from the same author"""
     city_uuid = setup_test_city(client_with_overrides, "MultiCity")
@@ -1041,11 +851,11 @@ def test_should_handle_listing_offers_with_large_offset(client_with_overrides):
 
 
 @pytest.mark.integration
-def test_should_handle_updating_offer_with_empty_payload(client_with_overrides):
+def test_should_handle_updating_offer_with_empty_payload(client_with_overrides, admin):
     """Test updating offer with empty JSON"""
     offer_uuid = create_test_offer(client_with_overrides)
 
-    response = client_with_overrides.patch(f"/offers/{offer_uuid}", json={})
+    response = admin.patch(f"/offers/{offer_uuid}", json={})
     # Should either succeed (no changes) or return validation error
     assert response.status_code in [204, 422]
 
@@ -1081,17 +891,3 @@ def test_should_handle_special_characters_in_description(client_with_overrides):
     offers = listed.json()["data"]
     matching = [o for o in offers if special_desc in o.get("description", "")]
     assert len(matching) > 0
-
-
-@pytest.mark.integration
-def test_should_prevent_concurrent_duplicates(client):
-    """Test that duplicate prevention works"""
-    payload = make_offer_payload(f"o-concurrent-{uuid4().hex[:6]}")
-
-    # First creation should succeed
-    resp1 = client.post("/offers/raw", json=payload)
-    assert resp1.status_code == 201
-
-    # Immediate duplicate should fail
-    resp2 = client.post("/offers/raw", json=payload)
-    assert resp2.status_code == 409

@@ -44,7 +44,7 @@ async def test_should_send_management_link_when_offer_created(make_notifier, req
 
     # When
     ok = await notifier.send_user_offer_created_email(
-        "user@example.com", "User", offer_uuid="uuid-123", offer_text="text", token="a&b"
+        "user@example.com", "User", offer_uuid="uuid-123", offer_text="text", token="abc"
     )
 
     # Then
@@ -56,24 +56,9 @@ async def test_should_send_management_link_when_offer_created(make_notifier, req
     assert email["from"] == "example.com <admin@example.com>"
     assert email["to"] == ["user@example.com"]
     assert email["subject"] == "Twoje ogłoszenie zostało dodane"
-    assert "http://app.example/substytucje-procesowe/manage-uuid-123?token=a&b" in email["text"]
-    assert 'href="http://app.example/substytucje-procesowe/manage-uuid-123?token=a&amp;b"' in email["html"]
+    assert "http://app.example/manage/uuid-123/abc" in email["text"]
+    assert 'href="http://app.example/manage/uuid-123/abc"' in email["html"]
     assert "bcc" not in email
-
-
-@pytest.mark.asyncio
-async def test_should_send_review_link_when_offer_imported(make_notifier, requests):
-    # Given
-    notifier = make_notifier()
-
-    # When
-    ok = await notifier.send_offer_imported_email("user@example.com", "User", offer_uuid="uuid-123")
-
-    # Then
-    email = json.loads(requests[0].content)
-    assert ok is True
-    assert email["subject"].startswith("Substytucja")
-    assert "http://app.example/substytucje-procesowe/review-uuid-123" in email["text"]
 
 
 @pytest.mark.asyncio
@@ -82,7 +67,9 @@ async def test_should_add_admin_bcc_when_drawn(make_notifier, requests):
     notifier = make_notifier(draw=1)
 
     # When
-    await notifier.send_offer_imported_email("user@example.com", "User", offer_uuid="uuid-123")
+    await notifier.send_user_offer_created_email(
+        "user@example.com", "User", offer_uuid="uuid-123", offer_text="text", token="t"
+    )
 
     # Then
     assert json.loads(requests[0].content)["bcc"] == ["admin@example.com"]
@@ -98,7 +85,9 @@ async def test_should_return_false_without_logging_recipient_when_sending_fails(
     notifier = make_notifier(status=status)
 
     # When
-    ok = await notifier.send_offer_imported_email("user@example.com", "User", offer_uuid="uuid-123")
+    ok = await notifier.send_user_offer_created_email(
+        "user@example.com", "User", offer_uuid="uuid-123", offer_text="text", token="t"
+    )
     logger.remove(sink)
 
     # Then

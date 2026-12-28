@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import BinaryExpression, and_, func, or_, select
@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.exceptions import NotFoundError
-from app.database.models.enums import OfferStatus
+from app.database.models.enums import OfferStatus, SourceType
 from app.database.models.models import LegalRole, Offer, Place
 from app.repositories.filters.offer_filters import OfferFilters
 from app.repositories.generics import GenericRepo
@@ -74,6 +74,17 @@ class OfferRepo(GenericRepo[Offer]):
 
         result = await self.session.execute(query)
         return result.scalars().all()
+
+    async def count_user_offers_last_day(self, email: str | None = None) -> int:
+        """Offers added on the website in the last 24 hours, by one e-mail address or by everybody."""
+        query = select(func.count(self.model.id)).where(
+            self.model.source == SourceType.USER, self.model.created_at > func.now() - timedelta(days=1)
+        )
+        if email is not None:
+            query = query.where(func.lower(self.model.email) == email.lower())
+
+        result = await self.session.execute(query)
+        return result.scalar_one()
 
     async def get_offers(
             self,

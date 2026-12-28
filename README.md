@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/mgurg/substio_app/actions/workflows/manual-tests.yml/badge.svg)](https://github.com/mgurg/substio_app/actions/workflows/manual-tests.yml)
 
-Substio is a FastAPI backend for managing legal representation offers. It stores offers and locations, supports search by location and legal role, and can parse raw offers with AI before they are accepted or rejected.
+Substio is a FastAPI backend for managing legal representation offers. It stores offers and locations, and supports search by location and legal role.
 
 ## What it provides
 
@@ -39,10 +39,10 @@ The health endpoint returns `{"status":"OK"}`. With OpenAPI enabled, the interac
 | --- | --- |
 | `GET /health` | Health check |
 | `/offers` | Create, list, and search offers |
-| `/offers/raw` | Review and parse incoming offers |
+| `/offers/raw` | Admin: list and view all offers |
 | `/places` | Look up cities and facilities |
 
-Offer and place routes require an `Authorization: Bearer <token>` header. See the route definitions in [`app/controller/`](app/controller/) for available operations and parameters.
+Offer and place routes require an `Authorization: Bearer <token>` header with any 31 characters, which is not a protection. Admin routes (`/offers/raw`, `PATCH /offers/{uuid}`, `/offers/{uuid}/similar`) also require `X-Admin-Key` equal to `APP_ADMIN_KEY`. See the route definitions in [`app/controller/`](app/controller/) for available operations and parameters.
 
 ## Develop and test
 

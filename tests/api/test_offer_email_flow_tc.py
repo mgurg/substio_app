@@ -14,7 +14,6 @@ def mock_email_notifier(client):
     mock = AsyncMock(spec=EmailNotifierBase)
     # Mock send methods to return True (success)
     mock.send_user_offer_created_email.return_value = True
-    mock.send_offer_imported_email.return_value = True
 
     client.app.dependency_overrides[get_email_notifier] = lambda: mock
     try:
@@ -28,6 +27,8 @@ def prod_env(client, monkeypatch):
     settings = get_settings()
     # We monkeypatch the settings instance which is a singleton and used by services
     monkeypatch.setattr(settings, "APP_ENV", "PROD")
+    # Offers of the other tests count towards the limit of the whole service
+    monkeypatch.setattr("app.services.offer_service.OFFER_EMAILS_PER_DAY", 10_000)
 
     # We also need to ensure that the EmailValidationService uses the patched settings.
     # Since our get_email_validator dependency now calls get_settings(), it should
@@ -90,48 +91,66 @@ def test_should_not_trigger_email_on_user_offer_creation_in_dev(client, mock_ema
 
 
 @pytest.mark.integration
-def test_should_trigger_email_on_imported_offer_patch_in_prod(client, mock_email_notifier, prod_env):
+def test_should_never_send_email_for_offer_added_by_admin(client, admin, mock_email_notifier, prod_env):
     """
-    Test that updating an imported (BOT) offer with submit_email=True triggers an email in PROD.
+    An offer added in the admin panel on somebody's behalf sends no e-mail: not when added, edited or restored.
     """
     # Given
-    # 1. Create a BOT offer first (imported raw offer)
-    offer_uid = f"bot-offer-{uuid4().hex[:8]}"
-    email = "bot-user@example.com"
-    raw_payload = {
-        "raw_data": f"Imported offer text with email {email}",
-        "author": "Bot",
-        "author_uid": "bot-1",
-        "offer_uid": offer_uid,
-        "source": "bot",
-        "timestamp": "2026-03-15T12:00:00Z",
-    }
-    res = client.post("/offers/raw", json=raw_payload)
-    assert res.status_code == 201
-
-    # Get the UUID of the created raw offer
-    raw_list = client.get("/offers/raw", params={"search": offer_uid})
-    data = raw_list.json()["data"]
-    offer_uuid = data[0]["uuid"]
-
-    # 2. Update/Patch data
-    city_uuid = setup_test_city(client, "PatchCity")
-    update_payload = {
-        "description": "Updated description",
-        "city_uuid": city_uuid,
-        "submit_email": True,
-        "status": "active",
-        "date_str": "2026-12-01",
-        "hour_str": "12:00",
-        "roles_uuids": [],
-    }
+    description = f"on-behalf-{uuid4().hex[:8]}"
+    payload = make_offer_create_payload(description, email="somebody@example.com")
+    payload |= {"city_uuid": setup_test_city(client, "BehalfCity"), "source": "bot"}
 
     # When
-    response = client.patch(f"/offers/{offer_uuid}", json=update_payload)
+    created = admin.post("/offers", json=payload)
+    offer_uuid = client.get("/offers", params={"search": description}).json()["data"][0]["uuid"]
+    for change in ({"description": "edited"}, {"status": "rejected"}, {"status": "active", "submit_email": True}):
+        assert admin.patch(f"/offers/{offer_uuid}", json=change).status_code == 204
 
     # Then
-    assert response.status_code == 204
-    assert mock_email_notifier.send_offer_imported_email.called
-    args, kwargs = mock_email_notifier.send_offer_imported_email.call_args
-    assert kwargs["recipient_email"] == email
-    assert kwargs["offer_uuid"] == str(offer_uuid)
+    assert created.json() == {"email_sent": False}
+    assert mock_email_notifier.mock_calls == []
+
+
+@pytest.mark.integration
+def test_should_manage_offer_only_with_token_from_email(client, mock_email_notifier, prod_env):
+    # Given
+    payload = make_offer_create_payload(f"manage-{uuid4().hex[:8]}", email=f"{uuid4().hex}@example.com")
+    payload["city_uuid"] = setup_test_city(client, "ManageCity")
+    assert client.post("/offers", json=payload).json() == {"email_sent": True}
+    sent = mock_email_notifier.send_user_offer_created_email.call_args.kwargs
+    url, token = f"/offers/{sent['offer_uuid']}", {"X-Offer-Token": sent["token"]}
+
+    # When & Then
+    assert client.get(f"{url}/manage").status_code == 422
+    assert client.get(f"{url}/manage", headers={"X-Offer-Token": "0" * 64}).status_code == 404
+    assert client.post(f"{url}/cancel", headers={"X-Offer-Token": "0" * 64}).status_code == 404
+    assert client.get(f"{url}/manage", headers=token).json()["status"] == "active"
+
+    assert client.post(f"{url}/cancel", headers=token).status_code == 204
+    assert client.post(f"{url}/cancel", headers=token).status_code == 204
+    assert client.get(f"{url}/manage", headers=token).json()["status"] == "rejected"
+    assert client.get("/offers", params={"search": payload["description"]}).json()["count"] == 0
+
+
+@pytest.mark.integration
+def test_should_limit_emails_to_one_address_but_keep_offers(client, mock_email_notifier, prod_env):
+    # Given
+    payload = make_offer_create_payload("limit", email=f"{uuid4().hex}@example.com")
+    payload["city_uuid"] = setup_test_city(client, "LimitCity")
+
+    # When
+    responses = [client.post("/offers", json=payload) for _ in range(4)]
+
+    # Then
+    assert [r.status_code for r in responses] == [201] * 4
+    assert [r.json()["email_sent"] for r in responses] == [True, True, True, False]
+
+
+@pytest.mark.integration
+def test_should_limit_emails_of_the_whole_service(client, mock_email_notifier, prod_env, monkeypatch):
+    monkeypatch.setattr("app.services.offer_service.OFFER_EMAILS_PER_DAY", 0)
+    payload = make_offer_create_payload("limit", email=f"{uuid4().hex}@example.com")
+    payload["city_uuid"] = setup_test_city(client, "LimitCity")
+
+    assert client.post("/offers", json=payload).json() == {"email_sent": False}
+    assert mock_email_notifier.mock_calls == []

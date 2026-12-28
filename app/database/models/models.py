@@ -1,5 +1,4 @@
-from datetime import date as py_date
-from datetime import datetime, time as py_time
+from datetime import date as py_date, datetime, time as py_time
 
 import sqlalchemy as sa
 from sqlalchemy import Boolean, Column, Date, DateTime, Enum, ForeignKey, Numeric, String, Table, Text, Time, func

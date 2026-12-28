@@ -15,6 +15,3 @@ class FakeSlackNotifier(SlackNotifierBase):
 
     def _format_offer_url(self, offer_uuid: str) -> str:
         return f"http://localhost:3000/raw/{offer_uuid}"
-
-    def _format_review_url(self, offer_uuid: str) -> str:
-        return f"http://localhost:3000/substytucje-procesowe/review-{offer_uuid}"

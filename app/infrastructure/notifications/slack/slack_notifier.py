@@ -35,6 +35,3 @@ class SlackNotifier(SlackNotifierBase):
 
     def _format_offer_url(self, offer_uuid: str) -> str:
         return f"{settings.APP_URL}/raw/{offer_uuid}"
-
-    def _format_review_url(self, offer_uuid: str) -> str:
-        return f"{settings.APP_URL}/substytucje-procesowe/review-{offer_uuid}"
