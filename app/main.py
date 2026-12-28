@@ -89,11 +89,10 @@ def traces_sampler(sampling_context: dict[str, Any]) -> float:
 
 if settings.APP_ENV == "PROD":
     commit = os.getenv("SOURCE_COMMIT")  # set by Coolify ("Include Source Commit in Build")
-    # Access-log lines carry the client IP and the request line; MailerSend's error lines can quote
-    # the response body. Keep both out of breadcrumbs and events (ignore_logger covers only Sentry Logs).
-    for noisy_logger in ("uvicorn.access", "mailersend"):
-        ignore_logger_for_events(noisy_logger)
-        ignore_logger(noisy_logger)
+    # Access-log lines carry the client IP and the request line. Keep them out of breadcrumbs and
+    # events too (ignore_logger covers only Sentry Logs).
+    ignore_logger_for_events("uvicorn.access")
+    ignore_logger("uvicorn.access")
     sentry_sdk.init(
         dsn=settings.SENTRY_DSN,
         environment=settings.APP_ENV.lower(),

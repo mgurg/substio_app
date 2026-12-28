@@ -1655,20 +1655,6 @@ wheels = [
 ]
 
 [[package]]
-name = "mailersend"
-version = "2.4.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "httpx" },
-    { name = "pydantic", extra = ["email"] },
-    { name = "requests" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/03/a5/47b6936a786c58e8860c2c538cd1fe0d858c8eda8c740ef8c380a22c0b3c/mailersend-2.4.0.tar.gz", hash = "sha256:f554eb19bb1eccd3336788f26799b27ad8fee8d982e0c00c1d1ce6c8053345e0", size = 295940, upload-time = "2026-11-19T17:04:05.503Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/c7/43/40675f3127a59c3c6432396a13bca94b01f43d0f819aa0da0f83c4bebc6f/mailersend-2.4.0-py3-none-any.whl", hash = "sha256:d733d02de39d9ccedd389edae8e21275f6240fa676b282a5c95ae48d91dea750", size = 137211, upload-time = "2026-11-19T17:04:04.359Z" },
-]
-
-[[package]]
 name = "mako"
 version = "1.4.3"
 source = { registry = "https://pypi.org/simple" }
@@ -3192,8 +3178,8 @@ dependencies = [
     { name = "coverage" },
     { name = "fastapi", extra = ["standard"] },
     { name = "httptools" },
+    { name = "httpx" },
     { name = "loguru" },
-    { name = "mailersend" },
     { name = "openai" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic-ai" },
@@ -3229,8 +3215,8 @@ requires-dist = [
     { name = "coverage", specifier = ">=7.16.2" },
     { name = "fastapi", extras = ["standard"], specifier = ">=0.156.1" },
     { name = "httptools", specifier = ">=0.9.0" },
+    { name = "httpx", specifier = ">=0.28.0" },
     { name = "loguru", specifier = ">=0.7.3" },
-    { name = "mailersend", specifier = ">=2.1.1" },
     { name = "openai", specifier = ">=3.35.1" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.6" },
     { name = "pydantic-ai", specifier = ">=2.58.0" },
