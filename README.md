@@ -33,6 +33,24 @@ curl http://localhost:5000/health
 
 The health endpoint returns `{"status":"OK"}`. With OpenAPI enabled, the interactive docs are at `http://localhost:5000/docs`.
 
+## Migrations
+
+The application does not run migrations by itself. After deploying a version with a new file in `migrations/versions/`, run them at once in the container (in Coolify: the terminal of the application; the working directory is `/src`):
+
+```bash
+.venv/bin/alembic current        # revision of the database
+.venv/bin/alembic upgrade head   # run all outstanding migrations
+```
+
+From the server, without entering the container: `docker exec -it <container> .venv/bin/alembic upgrade head`.
+
+| Command | Purpose |
+| --- | --- |
+| `.venv/bin/alembic history` | List the migrations |
+| `.venv/bin/alembic show <revision>` | Details of one migration |
+| `.venv/bin/alembic downgrade -1` | Undo the latest migration; return to the previous application version first |
+| `uv run alembic revision -m "add XXX"` | New migration, locally; write its content by hand |
+
 ## API overview
 
 | Route | Purpose |
@@ -69,6 +87,6 @@ Dependencies are declared in [`pyproject.toml`](pyproject.toml) and locked in [`
 | `app/services/` | Business logic |
 | `app/repositories/` | Database queries |
 | `app/database/models/` | SQLAlchemy models |
-| `app/infrastructure/` | AI and notification integrations |
+| `app/infrastructure/` | Notification integrations |
 | `migrations/` | Alembic migrations |
 | `tests/` | Unit and integration tests |
