@@ -2,6 +2,7 @@ import httpx
 from loguru import logger
 
 from app.core.config import get_settings
+from app.core.sentry_privacy import mask_secrets
 from app.infrastructure.notifications.slack.slack_notifier_base import SlackNotifierBase
 
 settings = get_settings()
@@ -23,7 +24,7 @@ class SlackNotifier(SlackNotifierBase):
                 resp = await client.post(self.webhook_url, json=payload)
                 resp.raise_for_status()
             except Exception as e:
-                logger.warning(f"Slack notification failed: {e}")
+                logger.warning(f"Slack notification failed: {mask_secrets(str(e))}")
 
     async def send_rich_message(self, payload: dict) -> None:
         async with httpx.AsyncClient() as client:
@@ -31,7 +32,7 @@ class SlackNotifier(SlackNotifierBase):
                 resp = await client.post(self.webhook_url, json=payload)
                 resp.raise_for_status()
             except Exception as e:
-                logger.warning(f"Slack notification failed: {e}")
+                logger.warning(f"Slack notification failed: {mask_secrets(str(e))}")
 
     def _format_offer_url(self, offer_uuid: str) -> str:
         return f"{settings.APP_URL}/raw/{offer_uuid}"

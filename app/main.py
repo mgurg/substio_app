@@ -1,3 +1,4 @@
+import logging
 import os
 from datetime import UTC, datetime
 from typing import Any
@@ -8,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from sentry_sdk.integrations.logging import ignore_logger, ignore_logger_for_events
+from sentry_sdk.integrations.loguru import LoguruIntegration
 from sentry_sdk.integrations.sqlalchemy import SqlalchemyIntegration
 from starlette.status import HTTP_200_OK
 
@@ -16,6 +18,7 @@ from app.controller.places import place_router
 from app.core.auth import check_token
 from app.core.config import get_settings
 from app.core.exceptions import ConflictError, NotFoundError
+from app.core.sentry_privacy import mask_secrets
 from app.schemas.domain.common import HealthCheck
 
 settings = get_settings()
@@ -101,7 +104,15 @@ if settings.APP_ENV == "PROD":
         traces_sampler=traces_sampler,
         profile_session_sample_rate=0.1,
         profile_lifecycle="trace",
-        integrations=[SqlalchemyIntegration()],  # FastAPI and Starlette integrations are enabled automatically
+        before_send=mask_secrets,
+        before_send_span=mask_secrets,
+        before_breadcrumb=mask_secrets,
+        # FastAPI and Starlette integrations are enabled automatically, Loguru is not: without it
+        # logger.error() (e.g. an e-mail that was not sent) never reaches Sentry. Errors only.
+        integrations=[
+            SqlalchemyIntegration(),
+            LoguruIntegration(level=None, breadcrumb_level=None, event_level=logging.ERROR),
+        ],
     )
 
 # Built after sentry_sdk.init: the FastAPI integration instruments applications created later.
